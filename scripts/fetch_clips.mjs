@@ -70,6 +70,32 @@ const sanitize = (s) =>
     .trim()
     .slice(0, 120);
 
+async function diag(page) {
+  const info = await page.evaluate(() => {
+    const bodyText = (document.body.innerText || '').replace(/\s+/g, ' ').slice(0, 1500);
+    const mod = document.querySelector('.UseyourDrive');
+    return {
+      url: location.href,
+      title: document.title,
+      modulePresent: !!mod,
+      moduleAttrs: mod
+        ? Object.fromEntries([...mod.attributes].map((a) => [a.name, a.value]).filter(([k]) => k.startsWith('data-')))
+        : null,
+      entryNodes: document.querySelectorAll('.wpcp-browser-container .entry').length,
+      fileNodes: document.querySelectorAll('.wpcp-browser-container .entry.file').length,
+      folderNodes: document.querySelectorAll('.wpcp-browser-container .entry.folder').length,
+      navTitle: document.querySelector('.wpcp-browser-container .nav-title')?.innerText?.trim() || null,
+      bodyText,
+    };
+  });
+  try {
+    await fs.mkdir(DEBUG_DIR, { recursive: true });
+    await fs.writeFile(path.join(DEBUG_DIR, 'diagnostics.json'), JSON.stringify(info, null, 2));
+  } catch {}
+  log('diagnostics:', JSON.stringify({ ...info, bodyText: undefined }));
+  return info;
+}
+
 async function dumpDebug(page, tag) {
   try {
     await fs.mkdir(DEBUG_DIR, { recursive: true });
@@ -179,12 +205,14 @@ async function main() {
     await page.waitForSelector('.wpcp-browser-container .entry', { timeout: 120_000 });
   } catch {
     log('no clip browser found, dumping debug');
+    await diag(page);
     await dumpDebug(page, 'series-page');
     await browser.close();
     process.exit(2);
   }
   await waitForEntries(page, 1);
   await page.waitForTimeout(1500);
+  await diag(page);
 
   let seasonOpened = null;
   if (SEASON && SEASON !== '0') {
@@ -208,6 +236,7 @@ async function main() {
   let entries = (await readEntries(page)).filter((e) => !e.isFolder && e.href);
   log(`clip links found: ${entries.length}`);
   if (!entries.length) {
+    await diag(page);
     await dumpDebug(page, 'no-clips');
     await browser.close();
     process.exit(3);

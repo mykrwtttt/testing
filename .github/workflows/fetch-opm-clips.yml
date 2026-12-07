@@ -102,6 +102,35 @@ jobs:
             echo "Download it from the **Artifacts** section of this run."
           } >> "$GITHUB_STEP_SUMMARY"
 
+      - name: Publish diagnostics to summary
+        if: always()
+        run: |
+          {
+            echo "### Diagnostics"
+            echo '```json'
+            cat debug/diagnostics.json 2>/dev/null || echo '{"note":"no diagnostics file"}'
+            echo '```'
+            echo "### Files"
+            echo '```'
+            ls -la debug 2>/dev/null | head -30
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Publish diagnostics for me (debug branch)
+        if: always()
+        continue-on-error: true
+        run: |
+          if [ ! -f debug/diagnostics.json ] && [ -z "$(ls -A debug 2>/dev/null)" ]; then
+            echo "nothing to publish"; exit 0
+          fi
+          rm -rf /tmp/dbg && mkdir -p /tmp/dbg
+          cp -r debug/. /tmp/dbg/ 2>/dev/null || true
+          cd /tmp/dbg
+          git init -q -b debug-reports
+          git -c user.email=action@github.com -c user.name=action add -A
+          git -c user.email=action@github.com -c user.name=action commit -qm "diagnostics for run ${{ github.run_id }}"
+          git push -q --force "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git" debug-reports
+
       - name: Upload merged episode + clips
         if: always()
         uses: actions/upload-artifact@v4
