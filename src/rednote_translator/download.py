@@ -1,0 +1,401 @@
+"""Resolve a RedNote/Xiaohongshu URL and download the source video.
+
+Primary path: yt-dlp (open source, actively maintained Xiaohongshu extractor).
+Fallbacks for URLs yt-dlp cannot handle:
+  * short share links (xhslink.com / xhs.cn) are resolved to the canonical note
+  * videos already posted as plain .mp4 links
+  * a minimal built-in scraper for the note page (``window.__INITIAL_STATE__``)
+
+Nothing here needs an account, but public RedNote notes are often rate limited
+or region gated.  A cookies.txt exported from a logged-in browser can be passed
+through the ``XHS_COOKIES_B64`` / ``XHS_COOKIES`` environment variable; it is
+evaluated at runtime only and is never stored in the repository.
+"""
+
+from __future__ import annotations
+
+import base64
+import html
+import json
+import os
+import re
+import urllib.parse
+import urllib.request
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from .utils import LOG, PipelineError, read_json, run, sha1_of, write_json
+
+URL_RE = re.compile(r"https?://[^\s'\"<>）)】\]]+", re.IGNORECASE)
+NOTE_ID_RE = re.compile(r"/(?:explore|discovery/item|note)/([0-9a-f]{16,24})")
+XHS_HOSTS = (
+    "xiaohongshu.com",
+    "xhslink.com",
+    "xhs.cn",
+    "rednote.com",
+    "xhscdn.com",
+)
+DESKTOP_UA = (
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+    "(KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
+)
+
+
+@dataclass
+class SourceVideo:
+    path: Path
+    title: str
+    duration: float
+    webpage_url: str
+    uploader: str = ""
+    source_id: str = ""
+    extra: dict = field(default_factory=dict)
+
+
+def extract_url(text: str) -> str:
+    """Pull a URL out of share text such as '看看这个... http://xhslink.com/a/xxx 复制'."""
+    if not text or not text.strip():
+        raise PipelineError("No video URL was provided.")
+    match = URL_RE.search(text.strip())
+    if not match:
+        raise PipelineError(f"Could not find a URL in: {text[:120]!r}")
+    url = match.group(0).rstrip(".,;!?")
+    parsed = urllib.parse.urlparse(url)
+    if not parsed.scheme or not parsed.netloc:
+        raise PipelineError(f"Not a valid URL: {url}")
+    return url
+
+
+def is_rednote_url(url: str) -> bool:
+    host = urllib.parse.urlparse(url).netloc.lower().split(":")[0]
+    return any(host == h or host.endswith("." + h) for h in XHS_HOSTS)
+
+
+def video_id(url: str) -> str:
+    match = NOTE_ID_RE.search(normalise_host(url))
+    if match:
+        return match.group(1)
+    parsed = urllib.parse.urlparse(url)
+    slug = (parsed.path.rsplit("/", 1)[-1] or "video").split("?")[0]
+    return slug or sha1_of(url)[:12]
+
+
+# RedNote (rednote.com) and Xiaohongshu (xiaohongshu.com) are the same service
+# with different domains. yt-dlp's extractor only matches xiaohongshu.com, so
+# international links are rewritten before they reach it.
+CANONICAL_HOSTS = {
+    "www.rednote.com": "www.xiaohongshu.com",
+    "rednote.com": "www.xiaohongshu.com",
+    "www.xiaohongshu.com": "www.xiaohongshu.com",
+    "xiaohongshu.com": "www.xiaohongshu.com",
+}
+
+
+def normalise_host(url: str) -> str:
+    """Point rednote.com / bare hosts at the canonical xiaohongshu.com domain."""
+    parsed = urllib.parse.urlparse(url)
+    host = parsed.netloc.lower().split(":")[0]
+    canonical = CANONICAL_HOSTS.get(host)
+    if not canonical or canonical == parsed.netloc:
+        return url
+    LOG.info("Rewriting %s -> %s (same service, canonical domain)", host, canonical)
+    return urllib.parse.urlunparse(parsed._replace(netloc=canonical))
+
+
+def resolve_share_link(url: str) -> str:
+    """Follow a short share link to its final URL."""
+    if "xhslink.com" not in url and "xhs.cn" not in url:
+        return url
+    LOG.info("Resolving share link %s", url)
+    try:
+        request = urllib.request.Request(url, headers={"User-Agent": DESKTOP_UA})
+        with urllib.request.urlopen(request, timeout=30) as response:
+            final = response.geturl()
+            if final and final != url:
+                LOG.info("Share link resolves to %s", final.split("?")[0])
+                return final
+    except Exception as exc:  # noqa: BLE001 - yt-dlp may still cope
+        LOG.warning("Could not resolve share link (%s); passing it to yt-dlp", str(exc)[:160])
+    return url
+
+
+def _write_cookies(workdir: Path) -> Path | None:
+    """Materialise cookies.txt from the environment when present."""
+    cookie_path = workdir / "cookies.txt"
+    inline = os.environ.get("XHS_COOKIES", "").strip()
+    b64 = os.environ.get("XHS_COOKIES_B64", "").strip()
+    if b64 and not inline:
+        try:
+            inline = base64.b64decode(b64).decode("utf-8", "replace")
+        except Exception:  # noqa: BLE001
+            LOG.warning("XHS_COOKIES_B64 could not be decoded; ignoring")
+    if not inline:
+        existing = os.environ.get("XHS_COOKIES_FILE", "").strip()
+        if existing and Path(existing).exists():
+            cookie_path.write_text(Path(existing).read_text(encoding="utf-8"))
+        else:
+            return None
+    else:
+        cookie_path.write_text(inline if inline.endswith("\n") else inline + "\n", encoding="utf-8")
+    LOG.info("Using provided RedNote cookies (%d bytes)", cookie_path.stat().st_size)
+    return cookie_path
+
+
+def _ydl_options(workdir: Path, cookies: Path | None) -> dict:
+    options: dict = {
+        "format": "bv*+ba/b",
+        "format_sort": ["res:720", "ext:mp4:m4a"],
+        "merge_output_format": "mp4",
+        "outtmpl": str(workdir / "video" / "source.%(ext)s"),
+        "noplaylist": True,
+        "quiet": True,
+        "no_warnings": True,
+        "restrictfilenames": True,
+        "retries": 5,
+        "fragment_retries": 5,
+        "socket_timeout": 45,
+        "nocheckcertificate": True,
+        "user_agent": DESKTOP_UA,
+        "referer": "https://www.xiaohongshu.com/",
+        "consoletitle": False,
+        "progress_hooks": [],
+        "logger": _YdlLogger(),
+    }
+    if cookies:
+        options["cookiefile"] = str(cookies)
+    proxy = os.environ.get("HTTP_PROXY") or os.environ.get("HTTPS_PROXY")
+    if proxy:
+        options["proxy"] = proxy
+    return options
+
+
+class _YdlLogger:
+    """Route yt-dlp chatter through our logger."""
+
+    def debug(self, msg: str) -> None:
+        if msg.startswith("[debug] "):
+            LOG.debug("yt-dlp: %s", msg)
+
+    def info(self, msg: str) -> None:  # noqa: D102
+        if msg.strip():
+            LOG.info("yt-dlp: %s", msg)
+
+    def warning(self, msg: str) -> None:  # noqa: D102
+        LOG.warning("yt-dlp: %s", msg)
+
+    def error(self, msg: str) -> None:  # noqa: D102
+        LOG.error("yt-dlp: %s", msg)
+
+
+def _download_with_ytdlp(url: str, workdir: Path) -> tuple[Path, dict] | None:
+    try:
+        import yt_dlp  # noqa: F401
+    except ImportError:  # pragma: no cover
+        LOG.warning("yt-dlp is not installed; using the built-in downloader")
+        return None
+
+    from yt_dlp import YoutubeDL
+
+    cookie = _write_cookies(workdir)
+    LOG.info("Downloading video with yt-dlp")
+    try:
+        with YoutubeDL(_ydl_options(workdir, cookie)) as ydl:
+            info = ydl.extract_info(url, download=True)
+            if info is None:
+                raise PipelineError("yt-dlp returned no video information")
+            if info.get("_type") == "playlist":
+                entries = [e for e in info.get("entries") or [] if e]
+                if not entries:
+                    raise PipelineError("The URL points to an empty playlist")
+                info = entries[0]
+            path = Path(ydl.prepare_filename(info))
+    except PipelineError:
+        raise
+    except Exception as exc:  # noqa: BLE001 - yt-dlp raises many types
+        message = str(exc).replace("\n", " ")[:400]
+        LOG.warning("yt-dlp failed: %s", message)
+        return None
+
+    if not path.exists():  # merged into mp4
+        suffix_path = path.with_suffix(".mp4")
+        if suffix_path.exists():
+            path = suffix_path
+        else:
+            matches = sorted((workdir / "video").glob("source.*"))
+            if not matches:
+                raise PipelineError("yt-dlp finished but produced no file")
+            path = matches[0]
+    return path, info
+
+
+def _scrape_note(url: str, workdir: Path) -> tuple[str, str]:
+    """Extract (video_url, title) from a public note page as a last resort."""
+    LOG.info("Falling back to direct page scrape")
+    cookie = _write_cookies(workdir)
+    headers = {
+        "User-Agent": DESKTOP_UA,
+        "Referer": "https://www.xiaohongshu.com/",
+        "Accept": "text/html,application/xhtml+xml",
+        "Accept-Language": "zh-CN,zh;q=0.9,ja;q=0.8,en;q=0.7",
+    }
+    if cookie:
+        pairs = []
+        for line in cookie.read_text(encoding="utf-8", errors="replace").splitlines():
+            if not line or line.startswith("#"):
+                continue
+            parts = line.split("\t")
+            if len(parts) >= 7:
+                pairs.append(f"{parts[5]}={parts[6]}")
+        if pairs:
+            headers["Cookie"] = "; ".join(pairs)
+    request = urllib.request.Request(url, headers=headers)
+    try:
+        with urllib.request.urlopen(request, timeout=45) as response:
+            page = response.read().decode("utf-8", "replace")
+    except Exception as exc:  # noqa: BLE001
+        raise PipelineError(
+            "RedNote refused the request. Public notes sometimes require a "
+            "cookie: set XHS_COOKIES (contents of a cookies.txt export) as a "
+            f"repository secret and re-run. ({str(exc)[:200]})"
+        ) from exc
+
+    state_match = re.search(r"window\.__INITIAL_STATE__\s*=\s*(\{.*?\})\s*</script>", page, re.S)
+    title = ""
+    video_urls: list[str] = []
+    if state_match:
+        raw = state_match.group(1)
+        raw = re.sub(r"\bundefined\b", "null", raw)
+        try:
+            state = json.loads(raw)
+        except json.JSONDecodeError:
+            state = {}
+        details = ((state.get("note") or {}).get("noteDetailMap") or {}).values()
+        for detail in details:
+            note = (detail or {}).get("note") or {}
+            title = title or str(note.get("title") or "")
+            streams = ((note.get("video") or {}).get("media") or {}).get("stream") or {}
+            for value in streams.values():
+                if isinstance(value, list):
+                    for item in value:
+                        if isinstance(item, dict) and item.get("masterUrl"):
+                            video_urls.append(item["masterUrl"])
+                            video_urls.extend(item.get("backupUrls") or [])
+    if not video_urls:
+        video_urls = [
+            html.unescape(u)
+            for u in re.findall(r'https?://[^"\']+?\.mp4[^"\']*', page)
+        ]
+    video_urls = [u.replace("\\u002F", "/") for u in video_urls if u]
+    if not video_urls:
+        raise PipelineError(
+            "Could not find a video stream on the note page. The note may be "
+            "image-only, private, or geo-blocked."
+        )
+    return video_urls[0], title
+
+
+def _download_direct(url: str, dest: Path) -> Path:
+    LOG.info("Downloading %s", url.split("?")[0][:120])
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    headers = {"User-Agent": DESKTOP_UA, "Referer": "https://www.xiaohongshu.com/"}
+    request = urllib.request.Request(url, headers=headers)
+    try:
+        with urllib.request.urlopen(request, timeout=120) as response, open(dest, "wb") as handle:
+            total = 0
+            while True:
+                chunk = response.read(1 << 20)
+                if not chunk:
+                    break
+                handle.write(chunk)
+                total += len(chunk)
+    except Exception as exc:  # noqa: BLE001
+        raise PipelineError(f"Direct video download failed: {str(exc)[:200]}") from exc
+    if dest.stat().st_size < 50_000:
+        raise PipelineError("Downloaded file is suspiciously small - the note is probably protected")
+    return dest
+
+
+def fetch_video(raw_url: str, workdir: Path, ffmpeg_exe: str = "ffmpeg") -> SourceVideo:
+    """Download the note video into ``workdir`` and return a handle."""
+    url = extract_url(raw_url)
+    url = normalise_host(url)
+    url = resolve_share_link(url)
+    url = normalise_host(url)
+    cache_file = workdir / "source.json"
+    cached = read_json(cache_file)
+    if cached and Path(cached.get("path", "")).exists():
+        LOG.info("Reusing previously downloaded video: %s", cached["path"])
+        return SourceVideo(
+            path=Path(cached["path"]),
+            title=cached.get("title", ""),
+            duration=float(cached.get("duration") or 0.0),
+            webpage_url=cached.get("webpage_url", url),
+            uploader=cached.get("uploader", ""),
+            source_id=cached.get("source_id", video_id(url)),
+        )
+
+    (workdir / "video").mkdir(parents=True, exist_ok=True)
+    result = None
+    direct_media = url.lower().split("?")[0].endswith((".mp4", ".m4v", ".mov", ".webm"))
+    if not direct_media:  # yt-dlp understands ~1800 sites, not just RedNote
+        result = _download_with_ytdlp(url, workdir)
+
+    if result is None:
+        if url.lower().endswith((".mp4", ".m4v", ".mov", ".webm")):
+            direct = _download_direct(url, workdir / "video" / "source.mp4")
+            result = (direct, {"title": video_id(url), "webpage_url": url})
+        elif is_rednote_url(url):
+            stream_url, title = _scrape_note(url, workdir)
+            direct = _download_direct(stream_url, workdir / "video" / "source.mp4")
+            result = (direct, {"title": title or video_id(url), "webpage_url": url})
+        else:
+            # One more attempt: yt-dlp handles thousands of sites (YouTube, X, ...)
+            result = _download_with_ytdlp(url, workdir)
+            if result is None:
+                raise PipelineError(
+                    "Could not download the video. Check that the URL is public "
+                    "and still online. For RedNote, try the full "
+                    "https://www.xiaohongshu.com/explore/... link."
+                )
+
+    path, info = result
+    meta = {
+        "path": str(path),
+        "title": str(info.get("title") or info.get("description") or "")[:300]
+        or video_id(url),
+        "duration": float(info.get("duration") or 0.0),
+        "webpage_url": str(info.get("webpage_url") or url),
+        "uploader": str(info.get("uploader") or info.get("channel") or ""),
+        "source_id": str(info.get("id") or video_id(url)),
+    }
+    if path.suffix.lower() != ".mp4":
+        LOG.info("Remuxing %s into an mp4 container", path.name)
+        remuxed = workdir / "video" / "source.mp4"
+        run(
+            [
+                ffmpeg_exe,
+                "-hide_banner",
+                "-loglevel",
+                "error",
+                "-y",
+                "-i",
+                str(path),
+                "-c",
+                "copy",
+                str(remuxed),
+            ],
+            check=False,
+        )
+        if remuxed.exists() and remuxed.stat().st_size > 100_000:
+            path = remuxed
+            meta["path"] = str(path)
+    write_json(cache_file, meta)
+    LOG.info("Downloaded '%s' (%.1fs) -> %s", meta["title"], meta["duration"], path.name)
+    return SourceVideo(
+        path=path,
+        title=meta["title"],
+        duration=meta["duration"],
+        webpage_url=meta["webpage_url"],
+        uploader=meta["uploader"],
+        source_id=meta["source_id"],
+    )

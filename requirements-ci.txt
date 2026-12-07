@@ -1,0 +1,4 @@
+# CPU-only extras layered on top of requirements.txt inside GitHub Actions.
+# The CPU wheel index keeps the download small (no CUDA libraries).
+--extra-index-url https://download.pytorch.org/whl/cpu
+torch==2.4.1+cpu ; sys_platform == "linux"

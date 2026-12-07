@@ -1,0 +1,20 @@
+# Pipeline working directories (never commit renders or caches)
+work/
+work_*/
+results/
+results_*/
+models/
+assets/demo/_frames/
+assets/demo/_demo_audio.wav
+
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+build/
+dist/
+*.egg-info/
+
+# OS / editors
+.DS_Store
