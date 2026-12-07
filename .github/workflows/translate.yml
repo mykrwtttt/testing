@@ -12,8 +12,19 @@ on:
   workflow_dispatch:
     inputs:
       video_url:
-        description: "RedNote / Xiaohongshu video URL (or any URL yt-dlp supports)"
-        required: true
+        description: "RedNote / Xiaohongshu video URL (or any URL yt-dlp supports). Leave empty for a demo run."
+        required: false
+        default: ""
+        type: string
+      demo:
+        description: "Run on the bundled synthetic Japanese clip instead (proves the whole pipeline)"
+        required: false
+        default: false
+        type: boolean
+      cookies_b64:
+        description: "Optional: base64 of a cookies.txt export for RedNote (needed when RedNote blocks the runner)"
+        required: false
+        default: ""
         type: string
       ocr_backend:
         description: "OCR recogniser"
@@ -184,6 +195,7 @@ jobs:
       - name: Translate the video
         env:
           INPUT_VIDEO_URL: ${{ inputs.video_url }}
+          INPUT_DEMO_VIDEO: ${{ inputs.demo }}
           INPUT_OCR_BACKEND: ${{ inputs.ocr_backend }}
           INPUT_WHISPER_SIZE: ${{ inputs.whisper_size }}
           INPUT_TRANSLATOR: ${{ inputs.translator }}
@@ -196,11 +208,16 @@ jobs:
           INPUT_OUTPUT_NAME: ${{ inputs.output_name }}
           INPUT_RESULTS_DIR: results
           OCR_BACKEND: ${{ inputs.ocr_backend }}
-          # Optional: only needed when RedNote rate-limits the runner.
-          XHS_COOKIES_B64: ${{ secrets.XHS_COOKIES_B64 }}
+          # Cookies: per-run input wins, then the repository secret.
+          XHS_COOKIES_B64: ${{ inputs.cookies_b64 || secrets.XHS_COOKIES_B64 }}
         run: |
           mkdir -p results
-          python -m rednote_translator run --url "$INPUT_VIDEO_URL" --workdir work
+          if [ "$INPUT_DEMO_VIDEO" = "true" ] || [ -z "$INPUT_VIDEO_URL" ]; then
+            echo "Demo run: using the bundled synthetic Japanese clip"
+            python -m rednote_translator run --demo --workdir work
+          else
+            python -m rednote_translator run --url "$INPUT_VIDEO_URL" --workdir work
+          fi
 
       # -------------------------------------------------------------- deliverables
       - name: Collect deliverables
@@ -270,7 +287,10 @@ jobs:
           import pathlib
 
           text = pathlib.Path("work/output/error.log").read_text(encoding="utf-8", errors="replace")
-          text = text.strip().splitlines()[-14:]
+          lines = text.strip().splitlines()
+          # The exception message is the tail; keep it intact so the real reason
+          # (which host refused, HTTP status) is visible.
+          text = lines[-30:]
           for line in text:
               payload = line.replace("%", "%25").replace("\r", "").replace("\n", "%0A")
               print(f"::error title=Pipeline failure::{payload[:900]}")

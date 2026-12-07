@@ -138,7 +138,9 @@ def test_workflow_is_manually_dispatchable(workflow):
     triggers = workflow.get("on", workflow.get(True))
     assert "workflow_dispatch" in triggers
     inputs = triggers["workflow_dispatch"]["inputs"]
-    assert "video_url" in inputs and inputs["video_url"]["required"] is True
+    assert "video_url" in inputs
+    # either a URL or a demo run must produce a video
+    assert "demo" in inputs
 
 
 def test_workflow_needs_no_secrets_for_normal_operation(workflow):
