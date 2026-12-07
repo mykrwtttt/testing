@@ -1,0 +1,137 @@
+name: Make anime edit (4K)
+
+on:
+  workflow_dispatch:
+    inputs:
+      source_run_id:
+        description: 'Run id of a finished "Fetch and merge" run'
+        required: true
+        default: '47887170078'
+      artifact:
+        description: 'Merged-episode artifact name from that run'
+        required: true
+        default: 'one-punch-man-s1e01'
+      shots:
+        description: 'How many shots in the montage'
+        required: true
+        default: '40'
+      title:
+        description: 'Text on the intro card'
+        required: true
+        default: 'SAITAMA'
+      slug:
+        description: 'Base name for outputs / release tag'
+        required: true
+        default: 'opm-aura-edit'
+  push:
+    branches: [arena/09a11a2e-testing]
+    paths:
+      - 'edit-trigger.txt'
+
+permissions:
+  contents: write
+  actions: read
+
+jobs:
+  edit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Resolve inputs
+        run: |
+          src="${{ github.event.inputs.source_run_id }}"
+          art="${{ github.event.inputs.artifact }}"
+          shots="${{ github.event.inputs.shots }}"
+          title="${{ github.event.inputs.title }}"
+          slug="${{ github.event.inputs.slug }}"
+          if [ -z "$src" ] && [ -f edit-trigger.txt ]; then
+            src=$(sed -n '1p' edit-trigger.txt | tr -d '\r\n ')
+            art=$(sed -n '2p' edit-trigger.txt | tr -d '\r\n ')
+            shots=$(sed -n '3p' edit-trigger.txt | tr -d '\r\n ')
+            title=$(sed -n '4p' edit-trigger.txt | tr -d '\r\n ')
+            slug=$(sed -n '5p' edit-trigger.txt | tr -d '\r\n ')
+          fi
+          echo "source_run_id=${src:-47887170078}" >> "$GITHUB_ENV"
+          echo "artifact=${art:-one-punch-man-s1e01}" >> "$GITHUB_ENV"
+          echo "shots=${shots:-40}" >> "$GITHUB_ENV"
+          echo "title=${title:-SAITAMA}" >> "$GITHUB_ENV"
+          echo "slug=${slug:-opm-aura-edit}" >> "$GITHUB_ENV"
+
+      - name: Install ffmpeg + fonts
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ffmpeg fonts-dejavu-core
+          ffmpeg -hide_banner -version | head -n 1
+
+      - name: Get the merged episode
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p src
+          gh run download "${{ env.source_run_id }}" --repo "$GITHUB_REPOSITORY" \
+            --name "${{ env.artifact }}" --dir src
+          MP4=$(find src -name '*.mp4' | head -n 1)
+          cp "$MP4" episode.mp4
+          ls -lh episode.mp4
+
+      - name: Build the edit (4K)
+        run: |
+          python3 scripts/make_edit.py \
+            --source episode.mp4 \
+            --out "${{ env.slug }}-4k.mp4" \
+            --shots "${{ env.shots }}" \
+            --title "${{ env.title }}" \
+            --width 3840 --height 2160 \
+            --preview
+
+      - name: Report
+        if: always()
+        run: |
+          {
+            echo "### Edit"
+            echo ""
+            ls -lh "${{ env.slug }}"-*.mp4 2>/dev/null || true
+            echo ""
+            ffprobe -v error -show_entries format=duration,size -of default=nw=1 \
+              "${{ env.slug }}-4k.mp4" 2>/dev/null || true
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload the edit
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.slug }}
+          path: |
+            ${{ env.slug }}-4k.mp4
+            ${{ env.slug }}-4k-720p.mp4
+          if-no-files-found: warn
+          compression-level: 0
+          retention-days: 14
+
+      - name: Publish preview for in-sandbox playback (temp branch)
+        if: always()
+        continue-on-error: true
+        run: |
+          rm -rf /tmp/pub && mkdir -p /tmp/pub
+          cp "${{ env.slug }}-4k-720p.mp4" /tmp/pub/"${{ env.slug }}-720p.mp4" 2>/dev/null || cp "${{ env.slug }}-4k.mp4" /tmp/pub/"${{ env.slug }}-720p.mp4"
+          ffmpeg -hide_banner -loglevel error -nostdin -ss 3 -i "${{ env.slug }}-4k.mp4" \
+            -frames:v 1 /tmp/pub/poster.jpg 2>/dev/null || true
+          cd /tmp/pub
+          git init -q -b edit-preview
+          git -c user.email=action@github.com -c user.name=action add -A
+          git -c user.email=action@github.com -c user.name=action commit -qm "edit preview ${{ env.slug }}"
+          git push -q --force "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git" edit-preview
+
+      - name: Upload build diagnostics on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: edit-debug
+          path: |
+            build/
+            *.log
+          if-no-files-found: warn
+          retention-days: 3
