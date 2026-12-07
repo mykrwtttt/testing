@@ -1,0 +1,9 @@
+{
+  "name": "animeclips-fetch",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "dependencies": {
+    "playwright": "1.47.2"
+  }
+}

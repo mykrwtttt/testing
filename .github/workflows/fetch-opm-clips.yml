@@ -1,0 +1,121 @@
+name: Fetch and merge One Punch Man clips
+
+on:
+  workflow_dispatch:
+    inputs:
+      series:
+        description: 'animeclips.online series slug (URL path)'
+        required: true
+        default: 'one-punch-man'
+      season:
+        description: 'Season number (0 = no season folders)'
+        required: true
+        default: '1'
+      episode:
+        description: 'Episode number'
+        required: true
+        default: '1'
+      max_clips:
+        description: 'Max clips to download (0 = all). Use 2-3 for a quick smoke test.'
+        required: true
+        default: '0'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: fetch-clips-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  fetch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Install ffmpeg
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ffmpeg
+
+      - name: Install Playwright Chromium
+        run: |
+          cd scripts
+          npm install --no-audit --no-fund
+          npx playwright install --with-deps chromium
+
+      - name: Resolve inputs
+        id: cfg
+        shell: bash
+        env:
+          IN_SERIES: ${{ github.event.inputs.series }}
+          IN_SEASON: ${{ github.event.inputs.season }}
+          IN_EPISODE: ${{ github.event.inputs.episode }}
+          IN_MAX: ${{ github.event.inputs.max_clips }}
+        run: |
+          series="${IN_SERIES:-one-punch-man}"
+          season="${IN_SEASON:-1}"
+          episode="${IN_EPISODE:-1}"
+          max="${IN_MAX:-0}"
+          ep2=$(printf '%02d' "$episode")
+          echo "series=$series"   >> "$GITHUB_OUTPUT"
+          echo "season=$season"   >> "$GITHUB_OUTPUT"
+          echo "episode=$episode" >> "$GITHUB_OUTPUT"
+          echo "max=$max"         >> "$GITHUB_OUTPUT"
+          echo "out=${series}-s${season}e${ep2}" >> "$GITHUB_OUTPUT"
+
+      - name: Download clips
+        env:
+          SERIES_SLUG: ${{ steps.cfg.outputs.series }}
+          SEASON: ${{ steps.cfg.outputs.season }}
+          EPISODE: ${{ steps.cfg.outputs.episode }}
+          MAX_CLIPS: ${{ steps.cfg.outputs.max }}
+        run: node scripts/fetch_clips.mjs
+
+      - name: Merge clips in order
+        run: bash scripts/merge_clips.sh clips "${{ steps.cfg.outputs.out }}.mp4"
+
+      - name: Report
+        run: |
+          du -sh clips || true
+          ls -lh "${{ steps.cfg.outputs.out }}.mp4" || true
+          ffprobe -hide_banner -v error -show_entries format=duration,size \
+            -of default=nw=1 "${{ steps.cfg.outputs.out }}.mp4" || true
+          {
+            echo "### Result"
+            echo ""
+            echo "- Series: \`${{ steps.cfg.outputs.series }}\` season **${{ steps.cfg.outputs.season }}** episode **${{ steps.cfg.outputs.episode }}**"
+            echo "- Clips downloaded: $(ls -1 clips/*.mp4 2>/dev/null | wc -l)"
+            echo "- Merged file: \`${{ steps.cfg.outputs.out }}.mp4\` ($(du -h "${{ steps.cfg.outputs.out }}.mp4" 2>/dev/null | cut -f1))"
+            echo ""
+            echo "Download it from the **Artifacts** section of this run."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload merged episode + clips
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.cfg.outputs.out }}
+          path: |
+            ${{ steps.cfg.outputs.out }}.mp4
+            manifest.json
+            clips/
+          if-no-files-found: warn
+          retention-days: 14
+
+      - name: Upload debug dumps
+        if: failure() || cancelled()
+        uses: actions/upload-artifact@v4
+        with:
+          name: debug
+          path: |
+            debug/
+            scripts/debug/
+          if-no-files-found: warn
+          retention-days: 7

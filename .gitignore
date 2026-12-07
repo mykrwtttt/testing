@@ -1,0 +1,5 @@
+clips/
+debug/
+node_modules/
+*.mp4
+manifest.json
