@@ -67,7 +67,7 @@ def _request(url: str, *, headers: dict[str, str] | None = None) -> urllib.reque
     return urllib.request.Request(url, headers=merged)
 
 
-@retry(times=3, delay=5.0, what="download")
+@retry(times=2, delay=3.0, what="download")
 def download_file(url: str, dest: Path, *, min_bytes: int = 1024) -> Path:
     """Download ``url`` to ``dest`` atomically, verifying the size looks sane."""
     dest.parent.mkdir(parents=True, exist_ok=True)

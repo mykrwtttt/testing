@@ -411,7 +411,10 @@ def ensure_japanese_ocr(models_dir: Path) -> dict[str, str]:
             manifest["tessdata"] = str(tessdata)
     rec_dir.mkdir(parents=True, exist_ok=True)
 
-    for name, entry in JAPANESE_REC_MODELS.items():
+    # PP-OCR Japanese weights are only fetched when explicitly requested -
+    # they are not consistently published, and Tesseract covers the default.
+    want_ppocr = backend in {"ppocr-ja", "ppocr", "pp-ocr"}
+    for name, entry in (JAPANESE_REC_MODELS.items() if want_ppocr else []):
         model_path = rec_dir / f"{name}.onnx"
         keys_path = rec_dir / f"{name}.txt"
         if model_path.exists() and keys_path.exists():
@@ -426,7 +429,7 @@ def ensure_japanese_ocr(models_dir: Path) -> dict[str, str]:
         model_path.unlink(missing_ok=True)
         keys_path.unlink(missing_ok=True)
 
-    if backend in {"manga", "auto", "manga-ocr"}:
+    if backend in {"manga", "manga-ocr"} or os.environ.get("OCR_TRY_MANGA") == "1":
         manga_dir = models_dir / "manga-ocr"
         if (manga_dir / "config.json").exists():
             manifest["manga"] = str(manga_dir)
