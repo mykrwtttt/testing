@@ -136,6 +136,17 @@ def cmd_ocr(args: argparse.Namespace) -> int:
     return 0
 
 
+def _dump_failure(workdir: Path, exc: BaseException) -> None:
+    """Write a traceback next to the artefacts so CI can publish it."""
+    import traceback
+
+    out = workdir / "output"
+    out.mkdir(parents=True, exist_ok=True)
+    with open(out / "error.log", "w", encoding="utf-8") as handle:
+        handle.write("".join(traceback.format_exception(type(exc), exc, exc.__traceback__)))
+    LOG.error("Failure details written to %s", out / "error.log")
+
+
 def cmd_render(args: argparse.Namespace) -> int:
     """Translate and render using an already prepared work directory."""
     setup_logging(args.verbose)
@@ -150,7 +161,12 @@ def cmd_render(args: argparse.Namespace) -> int:
         result = Pipeline(settings).run()
     except PipelineError as exc:
         LOG.error("Pipeline stopped: %s", exc)
+        _dump_failure(Path(args.workdir), exc)
         return 2
+    except Exception as exc:  # noqa: BLE001 - unexpected: keep the traceback
+        LOG.exception("Unexpected failure")
+        _dump_failure(Path(args.workdir), exc)
+        return 3
     print(json.dumps(result.metadata, indent=2, ensure_ascii=False))
     return 0
 
