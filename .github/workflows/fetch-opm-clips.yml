@@ -19,6 +19,11 @@ on:
         description: 'Max clips to download (0 = all). Use 2-3 for a quick smoke test.'
         required: true
         default: '0'
+  push:
+    branches: [arena/09a11a2e-testing]
+    paths:
+      - 'scripts/fetch_clips.mjs'
+      - '.github/workflows/fetch-opm-clips.yml'
 
 permissions:
   contents: write
@@ -75,7 +80,7 @@ jobs:
           SERIES_SLUG: ${{ steps.cfg.outputs.series }}
           SEASON: ${{ steps.cfg.outputs.season }}
           EPISODE: ${{ steps.cfg.outputs.episode }}
-          MAX_CLIPS: ${{ steps.cfg.outputs.max }}
+          MAX_CLIPS: ${{ github.event_name == 'push' && '3' || steps.cfg.outputs.max }}
         run: node scripts/fetch_clips.mjs
 
       - name: Merge clips in order
