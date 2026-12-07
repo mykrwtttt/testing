@@ -260,6 +260,23 @@ jobs:
             echo "</details>" >> "$GITHUB_STEP_SUMMARY"
           fi
 
+      - name: Annotate the failure
+        if: failure()
+        run: |
+          # Surface the tail of the traceback as a check annotation so the
+          # failure is readable from the API/UI without downloading logs.
+          if [ -f work/output/error.log ]; then
+            python - <<'PY'
+          import pathlib
+
+          text = pathlib.Path("work/output/error.log").read_text(encoding="utf-8", errors="replace")
+          text = text.strip().splitlines()[-14:]
+          for line in text:
+              payload = line.replace("%", "%25").replace("\r", "").replace("\n", "%0A")
+              print(f"::error title=Pipeline failure::{payload[:900]}")
+          PY
+          fi
+
       - name: Show the failure
         if: failure()
         run: |
