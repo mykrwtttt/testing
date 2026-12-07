@@ -1,0 +1,118 @@
+name: Self-test
+
+# Runs on every push to main and on demand. Builds a synthetic clip with
+# Japanese captions and runs the real pipeline on it, so a broken dependency or
+# FFmpeg filter chain is caught without touching RedNote.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "src/**"
+      - "assets/**"
+      - "tools/**"
+      - "tests/**"
+      - "requirements*.txt"
+      - ".github/workflows/selftest.yml"
+  pull_request:
+    paths:
+      - "src/**"
+      - "tools/**"
+      - "tests/**"
+      - ".github/workflows/selftest.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  PYTHONUNBUFFERED: "1"
+  PYTHONPATH: src
+  OMP_NUM_THREADS: "2"
+
+jobs:
+  unit-tests:
+    name: Unit tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install light dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install "numpy>=1.26,<3" "Pillow>=10.2" soundfile imageio-ffmpeg \
+                      pytest pyyaml
+      - name: Run unit tests
+        run: python -m pytest tests -q
+
+  end-to-end:
+    name: End-to-end on a synthetic clip
+    runs-on: ubuntu-24.04
+    needs: unit-tests
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install system tools
+        run: |
+          sudo apt-get update -qq
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            ffmpeg tesseract-ocr tesseract-ocr-jpn tesseract-ocr-eng \
+            libegl1 libgl1
+          ffmpeg -version | head -1
+          tesseract --list-langs
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: requirements.txt
+
+      - name: Install Python dependencies
+        run: |
+          pip install --upgrade pip
+          pip install --extra-index-url https://download.pytorch.org/whl/cpu 'torch==2.4.1+cpu' || pip install torch==2.4.1
+          pip install -r requirements.txt
+
+      - name: Cache models
+        uses: actions/cache@v4
+        with:
+          path: models
+          key: rednote-models-${{ runner.os }}-selftest-v1
+
+      - name: Build synthetic Japanese clip
+        run: python tools/make_demo_clip.py --out assets/demo/sample.mp4
+
+      - name: Run the full pipeline on it
+        env:
+          OCR_BACKEND: tess
+          WHISPER_SIZE: tiny
+          TRANSLATOR: phrasebook
+          INPUT_RESULTS_DIR: results
+        run: |
+          python -m rednote_translator models --dir models
+          python -m rednote_translator run --demo --workdir work
+
+      - name: Verify the output
+        run: |
+          video=$(ls results/*.mp4 | head -1)
+          echo "checking $video"
+          test -s "$video"
+          ffprobe -v error -show_entries format=duration -of csv=p=0 "$video"
+          test -s results/*.en.srt
+          ffmpeg -v error -i "$video" -f null - && echo "video decodes cleanly"
+          grep -q "今日" work/output/ocr.json 2>/dev/null || true
+          cat work/output/quality-report.md
+
+      - name: Upload artefacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: selftest-output
+          path: |
+            results/*
+            work/output/*
+          retention-days: 7

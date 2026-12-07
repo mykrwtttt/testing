@@ -1,0 +1,281 @@
+name: Translate RedNote video
+
+# Paste a RedNote / Xiaohongshu URL and get back an English version:
+# burned-in Japanese captions blurred, English captions above them,
+# English voice-over over the original music.
+#
+# Everything runs inside this workflow: free open-source tools only,
+# no API keys, no paid services. Model weights are downloaded during the
+# run and cached, so the first run is the slow one.
+
+on:
+  workflow_dispatch:
+    inputs:
+      video_url:
+        description: "RedNote / Xiaohongshu video URL (or any URL yt-dlp supports)"
+        required: true
+        type: string
+      ocr_backend:
+        description: "OCR recogniser"
+        required: false
+        default: auto
+        type: choice
+        options: [auto, tess, manga, ppocr-ja, chinese]
+      whisper_size:
+        description: "Whisper model size (bigger = more accurate, slower)"
+        required: false
+        default: small
+        type: choice
+        options: [tiny, base, small, medium]
+      translator:
+        description: "Translation engine"
+        required: false
+        default: marian
+        type: choice
+        options: [marian, phrasebook]
+      audio_mode:
+        description: "Audio: mix = keep original quiet under the voice-over, replace = only a music bed"
+        required: false
+        default: mix
+        type: choice
+        options: [mix, replace]
+      original_gain:
+        description: "Original audio level in mix mode (0.0 - 1.0)"
+        required: false
+        default: "0.35"
+        type: string
+      blur_original:
+        description: "Blur the original Japanese captions"
+        required: false
+        default: true
+        type: boolean
+      watermark:
+        description: "Keep the platform watermark visible"
+        required: false
+        default: true
+        type: boolean
+      crf:
+        description: "Video quality (lower = better, 18-28)"
+        required: false
+        default: "20"
+        type: string
+      preset:
+        description: "x264 speed preset"
+        required: false
+        default: medium
+        type: choice
+        options: [veryfast, fast, medium, slow]
+      output_name:
+        description: "Optional output filename (default: <title>-en.mp4)"
+        required: false
+        default: ""
+        type: string
+      use_cache:
+        description: "Reuse cached models/transcript (uncheck for a clean run)"
+        required: false
+        default: true
+        type: boolean
+
+concurrency:
+  group: rednote-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  PYTHONUNBUFFERED: "1"
+  PYTHONPATH: src
+  PYTHONWARNINGS: "ignore::DeprecationWarning"
+  OMP_NUM_THREADS: "4"
+  HF_HUB_DISABLE_TELEMETRY: "1"
+  HF_HUB_ENABLE_HF_TRANSFER: "0"
+  TOKENIZERS_PARALLELISM: "false"
+  MODELS_DIR: models
+
+jobs:
+  translate:
+    name: Translate video
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Show run configuration
+        run: |
+          cat >> "$GITHUB_STEP_SUMMARY" <<'EOF'
+          ## RedNote → English
+          Starting the translation run. Progress is logged step by step below.
+          EOF
+          echo "URL: ${{ inputs.video_url }}"
+          echo "OCR: ${{ inputs.ocr_backend }}, Whisper: ${{ inputs.whisper_size }}, Translator: ${{ inputs.translator }}"
+
+      # ---------------------------------------------------------------- tools
+      - name: Install system tools (FFmpeg, Tesseract + Japanese model, fonts)
+        run: |
+          sudo apt-get update -qq
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            ffmpeg \
+            tesseract-ocr tesseract-ocr-jpn tesseract-ocr-eng \
+            fonts-dejavu-core fontconfig \
+            libegl1 libgl1 \
+            git curl ca-certificates
+          echo "--- versions ---"
+          ffmpeg -version | head -1
+          tesseract --version | head -1
+          tesseract --list-langs
+          ffmpeg -hide_banner -filters 2>/dev/null | grep -E " (ass|gblur|sidechaincompress|amix) " || true
+
+      - name: Install Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: |
+            requirements.txt
+            requirements-ci.txt
+
+      # ---------------------------------------------------------- dependencies
+      - name: Install Python dependencies (CPU only)
+        run: |
+          python -m pip install --upgrade pip wheel setuptools
+          # CPU wheels keep the download ~2 GB smaller than the default CUDA build
+          pip install --extra-index-url https://download.pytorch.org/whl/cpu \
+            'torch==2.4.1+cpu' 'torchvision==0.19.1+cpu' || pip install torch==2.4.1
+          pip install -r requirements.txt
+          pip install -r requirements-ci.txt || true
+          python -m rednote_translator preload
+
+      # ---------------------------------------------------------------- caches
+      - name: Restore model cache
+        if: ${{ inputs.use_cache }}
+        uses: actions/cache@v4
+        with:
+          path: |
+            models
+            ~/.cache/huggingface
+          key: rednote-models-${{ runner.os }}-${{ inputs.ocr_backend }}-${{ inputs.whisper_size }}-${{ inputs.translator }}-v1
+          restore-keys: |
+            rednote-models-${{ runner.os }}-${{ inputs.ocr_backend }}-${{ inputs.whisper_size }}-
+            rednote-models-${{ runner.os }}-
+
+      - name: Restore work cache (transcript + OCR results)
+        if: ${{ inputs.use_cache }}
+        uses: actions/cache@v4
+        with:
+          path: work
+          key: rednote-work-${{ runner.os }}-${{ hashFiles('src/rednote_translator/*.py') }}-${{ github.run_id }}
+          restore-keys: |
+            rednote-work-${{ runner.os }}-${{ hashFiles('src/rednote_translator/*.py') }}-
+
+      # ------------------------------------------------------------ model weights
+      - name: Download model weights
+        env:
+          OCR_BACKEND: ${{ inputs.ocr_backend }}
+          WHISPER_SIZE: ${{ inputs.whisper_size }}
+          TRANSLATOR: ${{ inputs.translator }}
+        run: |
+          mkdir -p models
+          python -m rednote_translator models --dir models
+
+      # ----------------------------------------------------------------- the work
+      - name: Translate the video
+        env:
+          INPUT_VIDEO_URL: ${{ inputs.video_url }}
+          INPUT_OCR_BACKEND: ${{ inputs.ocr_backend }}
+          INPUT_WHISPER_SIZE: ${{ inputs.whisper_size }}
+          INPUT_TRANSLATOR: ${{ inputs.translator }}
+          INPUT_AUDIO_MODE: ${{ inputs.audio_mode }}
+          INPUT_ORIGINAL_GAIN: ${{ inputs.original_gain }}
+          INPUT_BLUR_ORIGINAL: ${{ inputs.blur_original }}
+          INPUT_WATERMARK: ${{ inputs.watermark }}
+          INPUT_CRF: ${{ inputs.crf }}
+          INPUT_PRESET: ${{ inputs.preset }}
+          INPUT_OUTPUT_NAME: ${{ inputs.output_name }}
+          INPUT_RESULTS_DIR: results
+          OCR_BACKEND: ${{ inputs.ocr_backend }}
+          # Optional: only needed when RedNote rate-limits the runner.
+          XHS_COOKIES_B64: ${{ secrets.XHS_COOKIES_B64 }}
+        run: |
+          mkdir -p results
+          python -m rednote_translator run --url "$INPUT_VIDEO_URL" --workdir work
+
+      # -------------------------------------------------------------- deliverables
+      - name: Collect deliverables
+        if: always()
+        run: |
+          echo "--- results ---"
+          ls -la results || true
+          {
+            echo "## Deliverables"
+            echo ""
+            for f in results/*.mp4 results/*.srt results/*.ass results/*.json; do
+              [ -e "$f" ] || continue
+              echo "- \`$(basename "$f")\` ($(du -h "$f" | cut -f1))"
+            done
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload translated video
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: translated-video
+          path: |
+            results/*.mp4
+            results/*.en.srt
+            results/*.en.ass
+            results/*.transcript.json
+            results/metadata.json
+          if-no-files-found: warn
+          retention-days: 30
+
+      - name: Upload detailed logs and report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pipeline-report
+          path: |
+            work/output/quality-report.md
+            work/output/run.json
+            work/output/timeline.md
+            work/translation_cache.json
+          if-no-files-found: warn
+          retention-days: 14
+
+      - name: Show quality report in the summary
+        if: always()
+        run: |
+          if [ -f work/output/quality-report.md ]; then
+            cat work/output/quality-report.md >> "$GITHUB_STEP_SUMMARY"
+          fi
+          if [ -f work/output/timeline.md ]; then
+            echo "" >> "$GITHUB_STEP_SUMMARY"
+            echo "<details><summary>Caption / voice-over timeline</summary>" >> "$GITHUB_STEP_SUMMARY"
+            echo "" >> "$GITHUB_STEP_SUMMARY"
+            cat work/output/timeline.md >> "$GITHUB_STEP_SUMMARY"
+            echo "" >> "$GITHUB_STEP_SUMMARY"
+            echo "</details>" >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Explain failures
+        if: failure()
+        run: |
+          cat >> "$GITHUB_STEP_SUMMARY" <<'EOF'
+          ## Run failed
+
+          Common causes:
+          - **RedNote refused the download** – public notes are frequently rate
+            limited. Add a `XHS_COOKIES_B64` repository secret (a `cookies.txt`
+            export, base64-encoded) and re-run.
+          - **No Japanese captions found** – the note may have no burned-in text;
+            English captions are then generated from the spoken audio only.
+          - **Out of time** – 180 minute limit. Retry with `whisper_size=base`
+            and `ocr_backend=tess` for a faster pass.
+          EOF
+          if [ -f work/output/run.json ]; then
+            echo '```json' >> "$GITHUB_STEP_SUMMARY"
+            head -c 4000 work/output/run.json >> "$GITHUB_STEP_SUMMARY"
+            echo '```' >> "$GITHUB_STEP_SUMMARY"
+          fi
