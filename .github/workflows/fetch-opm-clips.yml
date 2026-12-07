@@ -110,6 +110,10 @@ jobs:
             echo '```json'
             cat debug/diagnostics.json 2>/dev/null || echo '{"note":"no diagnostics file"}'
             echo '```'
+            echo '### Crawler log (tail)'
+            echo '```'
+            tail -n 40 debug/run.log 2>/dev/null || echo 'no run.log'
+            echo '```'
             echo "### Files"
             echo '```'
             ls -la debug 2>/dev/null | head -30

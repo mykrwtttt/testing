@@ -31,7 +31,22 @@ const DEBUG_DIR = process.env.DEBUG_DIR || 'debug';
 const BASE = 'https://animeclips.online';
 const PAGE_URL = `${BASE}/${SERIES}/`;
 
-const log = (...a) => console.log('[fetch]', ...a);
+/**
+ * Every log line is printed (so the job summary keeps it) and echoed into
+ * debug/run.log, because GitHub's raw job logs are not always readable.
+ */
+const runLog = [];
+const log = (...a) => {
+  const line = `[fetch] ${a.map((x) => (typeof x === 'string' ? x : JSON.stringify(x))).join(' ')}`;
+  console.log(line);
+  runLog.push(line);
+};
+const flushLog = async () => {
+  try {
+    await fs.mkdir(DEBUG_DIR, { recursive: true });
+    await fs.writeFile(path.join(DEBUG_DIR, 'run.log'), runLog.join('\n') + '\n');
+  } catch {}
+};
 
 /** Numbers that a folder name may use for a season/episode. */
 const numVariants = (n) => {
@@ -210,6 +225,7 @@ async function main() {
     await diag(page);
     await dumpDebug(page, 'series-page');
     await browser.close();
+    await flushLog();
     process.exit(2);
   }
   await waitForEntries(page, 1);
@@ -248,6 +264,7 @@ async function main() {
   if (!moduleCtx?.listtoken) {
     await dumpDebug(page, 'no-module-context');
     await browser.close();
+    await flushLog();
     process.exit(5);
   }
   const adminUrl = await page.evaluate(() => window.UseyourDrive_vars?.ajax_url || null);
@@ -260,6 +277,7 @@ async function main() {
     await diag(page);
     await dumpDebug(page, 'no-clips');
     await browser.close();
+    await flushLog();
     process.exit(3);
   }
   // Site sorts names lexicographically, so "... (10).mp4" lands before "... (2).mp4".
@@ -337,10 +355,15 @@ async function main() {
   log(`DONE: ${sorted.length}/${entries.length} clips, ${totalMB} MB, ordered list written`);
 
   await browser.close();
+  await flushLog();
   if (!sorted.length) process.exit(4);
 }
 
-main().catch(async (err) => {
-  console.error('[fetch] fatal:', err);
-  process.exit(1);
-});
+main()
+  .then(flushLog)
+  .catch(async (err) => {
+    console.error('[fetch] fatal:', err);
+    log('fatal:', err?.stack || String(err));
+    await flushLog();
+    process.exit(1);
+  });
