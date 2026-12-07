@@ -108,6 +108,7 @@ async function dumpDebug(page, tag) {
           id: el.getAttribute('data-id'),
           name: el.querySelector('.entry-info-name')?.innerText?.trim() || el.innerText.trim().slice(0, 80),
           href: el.querySelector('a[href*="useyourdrive-download"]')?.getAttribute('href') || null,
+      duration: el.querySelector('.entry-info-duration, .duration')?.innerText?.trim() || null,
         })),
     );
     await fs.writeFile(
@@ -130,6 +131,7 @@ async function readEntries(page) {
         el.querySelector('.entry-info-name')?.innerText?.trim() ||
         (el.innerText || '').split('\n')[0].trim(),
       href: el.querySelector('a[href*="useyourdrive-download"]')?.getAttribute('href') || null,
+      duration: el.querySelector('.entry-info-duration, .duration')?.innerText?.trim() || null,
     })),
   );
 }
@@ -233,7 +235,26 @@ async function main() {
   await expandAllClips(page);
   await dumpDebug(page, 'episode-page');
 
-  let entries = (await readEntries(page)).filter((e) => !e.isFolder && e.href);
+  const moduleCtx = await page.evaluate(() => {
+    const m = document.querySelector('.UseyourDrive');
+    return m
+      ? {
+          listtoken: m.getAttribute('data-token'),
+          accountId: m.getAttribute('data-account-id'),
+        }
+      : null;
+  });
+  log('module context:', JSON.stringify(moduleCtx));
+  if (!moduleCtx?.listtoken) {
+    await dumpDebug(page, 'no-module-context');
+    await browser.close();
+    process.exit(5);
+  }
+  const adminUrl = await page.evaluate(() => window.UseyourDrive_vars?.ajax_url || null);
+  log('ajax url:', adminUrl);
+  const ajax = adminUrl || `${BASE}/wp-admin/admin-ajax.php`;
+
+  let entries = (await readEntries(page)).filter((e) => !e.isFolder);
   log(`clip links found: ${entries.length}`);
   if (!entries.length) {
     await diag(page);
@@ -241,6 +262,18 @@ async function main() {
     await browser.close();
     process.exit(3);
   }
+  // Site sorts names lexicographically, so "... (10).mp4" lands before "... (2).mp4".
+  // Re-sort on the trailing clip number to get true in-episode order.
+  const clipNo = (n) => {
+    const m = n.match(/\((\d+)\)\s*\.mp4$/i) || n.match(/\b(\d+)\s*\.mp4$/i);
+    return m ? Number(m[1]) : null;
+  };
+  const numbered = entries.length > 1 && entries.every((e) => clipNo(e.name) !== null);
+  entries = entries
+    .map((e, i) => ({ ...e, domIndex: i, no: clipNo(e.name) }))
+    .sort((a, b) => (numbered ? a.no - b.no : a.domIndex - b.domIndex));
+  log('first clips:', entries.slice(0, 3).map((e) => e.name).join(' | '));
+  log('last clip:', entries[entries.length - 1].name);
   if (MAX_CLIPS > 0) entries = entries.slice(0, MAX_CLIPS);
 
   // Download in DOM order (= clip order on the site).
@@ -250,7 +283,10 @@ async function main() {
     const e = entries[i];
     const idx = String(i + 1).padStart(4, '0');
     const file = path.join(OUT_DIR, `${idx}_${sanitize(e.name) || 'clip'}.mp4`);
-    const url = new URL(e.href, BASE).toString();
+    const url = e.href
+      ? new URL(e.href, BASE).toString()
+      : `${ajax}?action=useyourdrive-download&account_id=${moduleCtx.accountId}` +
+        `&id=${e.id}&dl=1&listtoken=${moduleCtx.listtoken}`;
     for (let attempt = 1; attempt <= 4; attempt++) {
       try {
         const res = await context.request.get(url, { timeout: 180_000 });
@@ -265,6 +301,26 @@ async function main() {
         break;
       } catch (err) {
         log(`clip ${i + 1} attempt ${attempt} failed: ${err.message}`);
+        if (i === 0 && attempt === 1) {
+          try {
+            const probe = await context.request.get(url, { timeout: 60_000, maxRedirects: 0 });
+            await fs.writeFile(
+              path.join(DEBUG_DIR, 'download-probe.json'),
+              JSON.stringify(
+                {
+                  url,
+                  status: probe.status(),
+                  headers: probe.headers(),
+                  bodyStart: (await probe.text()).slice(0, 500),
+                },
+                null,
+                2,
+              ),
+            );
+          } catch (e2) {
+            log('probe failed:', e2.message);
+          }
+        }
         if (attempt === 4) manifest.push({ index: i + 1, name: e.name, file: null, error: err.message });
         else await new Promise((r) => setTimeout(r, 2000 * attempt));
       }
