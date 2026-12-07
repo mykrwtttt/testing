@@ -2,4 +2,5 @@ clips/
 debug/
 node_modules/
 *.mp4
+!scripts/**
 manifest.json
