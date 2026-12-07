@@ -1,0 +1,178 @@
+[fetch] loading https://animeclips.online/one-punch-man/
+[fetch] diagnostics: {"url":"https://animeclips.online/one-punch-man/","title":"One Punch Man","modulePresent":true,"moduleAttrs":{"data-token":"27482d7bbe25919b529856a8ce7e53ae","data-account-id":"109047654330088981679","data-id":"1w40cJKGErdFwWybp6Y8SShDdBXvBXt7r","data-org-id":"","data-path":"WyIxdzQwY0pLR0VyZEZ3V3licDZZOFNTaERkQlh2Qlh0N3IiXQ==","data-org-path":"bnVsbA==","data-source":"b0dcffaaf612350207bee23296a81a5c","data-sort":"name:asc","data-list":"files","data-query":"","data-popout":"1","data-lightboxnav":"1","data-lightboxthumbs":"0","data-layout":"grid","data-action":"0"},"entryNodes":3,"fileNodes":0,"folderNodes":3,"navTitle":"One Punch Man"}
+[fetch] folders visible: "Season 1", "Season 2", "Season 3"
+[fetch] opening season 1: "Season 1" (id=1w6_Cg2JAbl_CuWnck9BHqH-2KjFRAOye)
+[fetch] folders visible: "Previous folder", "Episode 1", "Episode 2", "Episode 3", "Episode 4", "Episode 5", "Episode 6", "Episode 7", "Episode 8", "Episode 9", "Episode 10", "Episode 11", "Episode 12"
+[fetch] opening episode 1: "Episode 1" (id=1Ss28do0mOFR_VND1rjM5Z780LZqf9atO)
+[fetch] debug dump written for "episode-page" (333 entries)
+[fetch] module context: {"listtoken":"27482d7bbe25919b529856a8ce7e53ae","accountId":"109047654330088981679"}
+[fetch] ajax url: https://animeclips.online/wp-admin/admin-ajax.php
+[fetch] clip links found: 332
+[fetch] first clips: One Punch Man - S01E01 (1).mp4 | One Punch Man - S01E01 (2).mp4 | One Punch Man - S01E01 (3).mp4
+[fetch] last clip: One Punch Man - S01E01 (332).mp4
+[fetch] downloaded 10/332
+[fetch] downloaded 20/332
+[fetch] downloaded 30/332
+[fetch] downloaded 40/332
+[fetch] downloaded 50/332
+[fetch] clip 52 attempt 1 failed: suspiciously small (0 bytes)
+[fetch] clip 52 attempt 2 failed: suspiciously small (0 bytes)
+[fetch] clip 52 attempt 3 failed: suspiciously small (0 bytes)
+[fetch] clip 52 attempt 4 failed: suspiciously small (0 bytes)
+[fetch] clip 53 attempt 1 failed: suspiciously small (0 bytes)
+[fetch] clip 53 attempt 2 failed: suspiciously small (0 bytes)
+[fetch] clip 53 attempt 3 failed: suspiciously small (0 bytes)
+[fetch] clip 53 attempt 4 failed: suspiciously small (0 bytes)
+[fetch] clip 54 attempt 1 failed: suspiciously small (0 bytes)
+[fetch] clip 54 attempt 2 failed: suspiciously small (0 bytes)
+[fetch] clip 54 attempt 3 failed: suspiciously small (0 bytes)
+[fetch] clip 54 attempt 4 failed: suspiciously small (0 bytes)
+[fetch] clip 55 attempt 1 failed: suspiciously small (0 bytes)
+[fetch] clip 55 attempt 2 failed: suspiciously small (0 bytes)
+[fetch] clip 55 attempt 3 failed: suspiciously small (0 bytes)
+[fetch] clip 55 attempt 4 failed: suspiciously small (0 bytes)
+[fetch] clip 56 attempt 1 failed: suspiciously small (0 bytes)
+[fetch] clip 56 attempt 2 failed: suspiciously small (0 bytes)
+[fetch] clip 56 attempt 3 failed: suspiciously small (0 bytes)
+[fetch] clip 56 attempt 4 failed: suspiciously small (0 bytes)
+[fetch] clip 57 attempt 1 failed: suspiciously small (0 bytes)
+[fetch] clip 57 attempt 2 failed: suspiciously small (0 bytes)
+[fetch] clip 57 attempt 3 failed: suspiciously small (0 bytes)
+[fetch] clip 57 attempt 4 failed: suspiciously small (0 bytes)
+[fetch] clip 58 attempt 1 failed: suspiciously small (0 bytes)
+[fetch] clip 58 attempt 2 failed: suspiciously small (0 bytes)
+[fetch] clip 58 attempt 3 failed: suspiciously small (0 bytes)
+[fetch] clip 58 attempt 4 failed: suspiciously small (0 bytes)
+[fetch] clip 59 attempt 1 failed: suspiciously small (0 bytes)
+[fetch] clip 59 attempt 2 failed: suspiciously small (0 bytes)
+[fetch] clip 59 attempt 3 failed: suspiciously small (0 bytes)
+[fetch] clip 59 attempt 4 failed: suspiciously small (0 bytes)
+[fetch] clip 60 attempt 1 failed: suspiciously small (0 bytes)
+[fetch] clip 60 attempt 2 failed: suspiciously small (0 bytes)
+[fetch] clip 60 attempt 3 failed: suspiciously small (0 bytes)
+[fetch] clip 60 attempt 4 failed: suspiciously small (0 bytes)
+[fetch] clip 61 attempt 1 failed: suspiciously small (0 bytes)
+[fetch] clip 61 attempt 2 failed: suspiciously small (0 bytes)
+[fetch] clip 61 attempt 3 failed: suspiciously small (0 bytes)
+[fetch] clip 61 attempt 4 failed: suspiciously small (0 bytes)
+[fetch] clip 62 attempt 1 failed: suspiciously small (0 bytes)
+[fetch] clip 62 attempt 2 failed: suspiciously small (0 bytes)
+[fetch] clip 62 attempt 3 failed: suspiciously small (0 bytes)
+[fetch] clip 62 attempt 4 failed: suspiciously small (0 bytes)
+[fetch] clip 63 attempt 1 failed: suspiciously small (0 bytes)
+[fetch] clip 63 attempt 2 failed: suspiciously small (0 bytes)
+[fetch] clip 63 attempt 3 failed: suspiciously small (0 bytes)
+[fetch] clip 63 attempt 4 failed: suspiciously small (0 bytes)
+[fetch] clip 64 attempt 1 failed: suspiciously small (0 bytes)
+[fetch] clip 64 attempt 2 failed: suspiciously small (0 bytes)
+[fetch] clip 64 attempt 3 failed: suspiciously small (0 bytes)
+[fetch] clip 64 attempt 4 failed: suspiciously small (0 bytes)
+[fetch] clip 65 attempt 1 failed: suspiciously small (0 bytes)
+[fetch] clip 65 attempt 2 failed: suspiciously small (0 bytes)
+[fetch] clip 65 attempt 3 failed: suspiciously small (0 bytes)
+[fetch] clip 65 attempt 4 failed: suspiciously small (0 bytes)
+[fetch] downloaded 60/332
+[fetch] downloaded 70/332
+[fetch] downloaded 80/332
+[fetch] downloaded 90/332
+[fetch] downloaded 100/332
+[fetch] downloaded 110/332
+[fetch] downloaded 120/332
+[fetch] downloaded 130/332
+[fetch] downloaded 140/332
+[fetch] downloaded 150/332
+[fetch] downloaded 160/332
+[fetch] downloaded 170/332
+[fetch] downloaded 180/332
+[fetch] downloaded 190/332
+[fetch] downloaded 200/332
+[fetch] downloaded 210/332
+[fetch] downloaded 220/332
+[fetch] downloaded 230/332
+[fetch] downloaded 240/332
+[fetch] clip 259 attempt 1 failed: suspiciously small (0 bytes)
+[fetch] clip 259 attempt 2 failed: suspiciously small (0 bytes)
+[fetch] clip 259 attempt 3 failed: suspiciously small (0 bytes)
+[fetch] clip 259 attempt 4 failed: suspiciously small (0 bytes)
+[fetch] clip 260 attempt 1 failed: suspiciously small (0 bytes)
+[fetch] clip 260 attempt 2 failed: suspiciously small (0 bytes)
+[fetch] clip 260 attempt 3 failed: suspiciously small (0 bytes)
+[fetch] clip 260 attempt 4 failed: suspiciously small (0 bytes)
+[fetch] clip 261 attempt 1 failed: suspiciously small (0 bytes)
+[fetch] clip 261 attempt 2 failed: suspiciously small (0 bytes)
+[fetch] clip 261 attempt 3 failed: suspiciously small (0 bytes)
+[fetch] clip 261 attempt 4 failed: suspiciously small (0 bytes)
+[fetch] clip 262 attempt 1 failed: suspiciously small (0 bytes)
+[fetch] clip 262 attempt 2 failed: suspiciously small (0 bytes)
+[fetch] clip 262 attempt 3 failed: suspiciously small (0 bytes)
+[fetch] clip 262 attempt 4 failed: suspiciously small (0 bytes)
+[fetch] clip 263 attempt 1 failed: suspiciously small (0 bytes)
+[fetch] clip 263 attempt 2 failed: suspiciously small (0 bytes)
+[fetch] clip 263 attempt 3 failed: suspiciously small (0 bytes)
+[fetch] clip 263 attempt 4 failed: suspiciously small (0 bytes)
+[fetch] clip 264 attempt 1 failed: suspiciously small (0 bytes)
+[fetch] clip 264 attempt 2 failed: suspiciously small (0 bytes)
+[fetch] clip 264 attempt 3 failed: suspiciously small (0 bytes)
+[fetch] clip 264 attempt 4 failed: suspiciously small (0 bytes)
+[fetch] clip 265 attempt 1 failed: suspiciously small (0 bytes)
+[fetch] clip 265 attempt 2 failed: suspiciously small (0 bytes)
+[fetch] clip 265 attempt 3 failed: suspiciously small (0 bytes)
+[fetch] clip 265 attempt 4 failed: suspiciously small (0 bytes)
+[fetch] clip 266 attempt 1 failed: suspiciously small (0 bytes)
+[fetch] clip 266 attempt 2 failed: suspiciously small (0 bytes)
+[fetch] clip 266 attempt 3 failed: suspiciously small (0 bytes)
+[fetch] clip 266 attempt 4 failed: suspiciously small (0 bytes)
+[fetch] clip 267 attempt 1 failed: suspiciously small (0 bytes)
+[fetch] clip 267 attempt 2 failed: suspiciously small (0 bytes)
+[fetch] clip 267 attempt 3 failed: suspiciously small (0 bytes)
+[fetch] clip 267 attempt 4 failed: suspiciously small (0 bytes)
+[fetch] clip 268 attempt 1 failed: suspiciously small (0 bytes)
+[fetch] clip 268 attempt 2 failed: suspiciously small (0 bytes)
+[fetch] clip 268 attempt 3 failed: suspiciously small (0 bytes)
+[fetch] clip 268 attempt 4 failed: suspiciously small (0 bytes)
+[fetch] clip 269 attempt 1 failed: suspiciously small (0 bytes)
+[fetch] clip 269 attempt 2 failed: suspiciously small (0 bytes)
+[fetch] clip 269 attempt 3 failed: suspiciously small (0 bytes)
+[fetch] clip 269 attempt 4 failed: suspiciously small (0 bytes)
+[fetch] clip 270 attempt 1 failed: suspiciously small (0 bytes)
+[fetch] clip 270 attempt 2 failed: suspiciously small (0 bytes)
+[fetch] clip 270 attempt 3 failed: suspiciously small (0 bytes)
+[fetch] clip 270 attempt 4 failed: suspiciously small (0 bytes)
+[fetch] downloaded 250/332
+[fetch] downloaded 260/332
+[fetch] downloaded 270/332
+[fetch] clip 299 attempt 1 failed: suspiciously small (0 bytes)
+[fetch] clip 299 attempt 2 failed: suspiciously small (0 bytes)
+[fetch] clip 299 attempt 3 failed: suspiciously small (0 bytes)
+[fetch] clip 299 attempt 4 failed: suspiciously small (0 bytes)
+[fetch] clip 300 attempt 1 failed: suspiciously small (0 bytes)
+[fetch] clip 300 attempt 2 failed: suspiciously small (0 bytes)
+[fetch] clip 300 attempt 3 failed: suspiciously small (0 bytes)
+[fetch] clip 300 attempt 4 failed: suspiciously small (0 bytes)
+[fetch] clip 301 attempt 1 failed: suspiciously small (0 bytes)
+[fetch] clip 301 attempt 2 failed: suspiciously small (0 bytes)
+[fetch] clip 301 attempt 3 failed: suspiciously small (0 bytes)
+[fetch] clip 301 attempt 4 failed: suspiciously small (0 bytes)
+[fetch] clip 302 attempt 1 failed: suspiciously small (0 bytes)
+[fetch] clip 302 attempt 2 failed: suspiciously small (0 bytes)
+[fetch] clip 302 attempt 3 failed: suspiciously small (0 bytes)
+[fetch] clip 302 attempt 4 failed: suspiciously small (0 bytes)
+[fetch] clip 303 attempt 1 failed: suspiciously small (0 bytes)
+[fetch] clip 303 attempt 2 failed: suspiciously small (0 bytes)
+[fetch] clip 303 attempt 3 failed: suspiciously small (0 bytes)
+[fetch] clip 303 attempt 4 failed: suspiciously small (0 bytes)
+[fetch] clip 304 attempt 1 failed: suspiciously small (0 bytes)
+[fetch] clip 304 attempt 2 failed: suspiciously small (0 bytes)
+[fetch] clip 304 attempt 3 failed: suspiciously small (0 bytes)
+[fetch] clip 304 attempt 4 failed: suspiciously small (0 bytes)
+[fetch] clip 305 attempt 1 failed: suspiciously small (0 bytes)
+[fetch] clip 305 attempt 2 failed: suspiciously small (0 bytes)
+[fetch] clip 305 attempt 3 failed: suspiciously small (0 bytes)
+[fetch] clip 305 attempt 4 failed: suspiciously small (0 bytes)
+[fetch] clip 306 attempt 1 failed: suspiciously small (0 bytes)
+[fetch] clip 306 attempt 2 failed: suspiciously small (0 bytes)
+[fetch] clip 306 attempt 3 failed: suspiciously small (0 bytes)
+[fetch] clip 306 attempt 4 failed: suspiciously small (0 bytes)
+[fetch] downloaded 280/332
+[fetch] downloaded 290/332
+[fetch] DONE: 298/332 clips, 1539.9 MB, ordered list written
