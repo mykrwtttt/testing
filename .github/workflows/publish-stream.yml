@@ -70,23 +70,38 @@ jobs:
             --notes "Merged episode for viewing/streaming. Delete this release when you are done."
 
       - name: Make a lightweight web preview (720p)
-        continue-on-error: true
-        run: |
-          ffmpeg -hide_banner -loglevel warning -nostdin -i "$MP4" \
-            -vf "scale=-2:720" -c:v libx264 -preset veryfast -crf 27 \
-            -maxrate 1600k -bufsize 3200k -c:a aac -b:a 128k -ac 2 \
-            -movflags +faststart \
-            "${{ env.slug }}-720p.mp4"
-          ls -lh "${{ env.slug }}-720p.mp4"
-
-      - name: Attach the 720p preview
-        continue-on-error: true
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release upload "${{ env.slug }}" \
-            "${{ env.slug }}-720p.mp4#720p web preview (smaller, faster to stream)" \
-            --repo "$GITHUB_REPOSITORY" --clobber
+          DUR=$(ffprobe -v error -show_entries format=duration -of csv=p=0 "$MP4" | cut -d. -f1)
+          echo "source duration: ${DUR}s"
+          FAILED=0
+          for SS in 30 380 760 1140; do
+            if [ "$SS" -ge "$((DUR - 20))" ]; then continue; fi
+            echo "::group::720p from ${SS}s"
+            ffmpeg -hide_banner -loglevel warning -nostdin -ss "$SS" -t 20 -i "$MP4" \
+              -vf "scale=-2:720" -c:v libx264 -preset veryfast -crf 27 \
+              -maxrate 1400k -bufsize 2800k -c:a aac -b:a 128k -ac 2 \
+              -movflags +faststart "${{ env.slug }}-preview-${SS}.mp4" || FAILED=1
+            ls -lh "${{ env.slug }}-preview-${SS}.mp4" || true
+            gh release upload "${{ env.slug }}" "${{ env.slug }}-preview-${SS}.mp4" \
+              --repo "$GITHUB_REPOSITORY" --clobber || FAILED=1
+            echo "::endgroup::"
+          done
+          echo "preview_failed=$FAILED" >> "$GITHUB_ENV"
+
+      - name: Publish previews for the sandbox (temp branch)
+        if: always()
+        continue-on-error: true
+        run: |
+          rm -rf /tmp/pub && mkdir -p /tmp/pub/previews
+          cp ${{ env.slug }}-preview-*.mp4 /tmp/pub/previews/ 2>/dev/null || true
+          ffprobe -v error -show_entries format=duration,size -of json "$MP4" > /tmp/pub/source.json 2>/dev/null || true
+          cd /tmp/pub
+          git init -q -b stream-temp
+          git -c user.email=action@github.com -c user.name=action add -A
+          git -c user.email=action@github.com -c user.name=action commit -qm "previews for ${{ env.slug }}"
+          git push -q --force "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git" stream-temp
 
       - name: Summary
         if: always()
