@@ -3,67 +3,67 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>One Punch Man S01E01 — private playback</title>
+<title>SAITAMA — aura edit</title>
 <style>
   :root { color-scheme: dark; }
   * { box-sizing: border-box; }
   body {
-    margin: 0; min-height: 100vh; background: #0b0b0f; color: #e8e8ef;
-    font: 15px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-    display: flex; flex-direction: column; align-items: center; padding: 26px 18px 44px;
+    margin: 0; min-height: 100vh; background: radial-gradient(circle at 50% 0%, #16121c 0%, #08080b 60%);
+    color: #ecebf2; font: 15px/1.55 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    display: flex; flex-direction: column; align-items: center; padding: 28px 18px 48px;
   }
-  h1 { font-size: 18px; font-weight: 650; margin: 0 0 4px; }
-  .sub { color: #8b8b9a; font-size: 13px; margin-bottom: 16px; text-align: center; max-width: 720px; }
-  .wrap { width: min(1080px, 100%); }
-  video { width: 100%; aspect-ratio: 16/9; background: #000; border-radius: 12px; box-shadow: 0 18px 50px rgba(0,0,0,.55); }
+  h1 { font-size: 20px; font-weight: 700; letter-spacing: .5px; margin: 0 0 6px; }
+  .sub { color: #8f8f9f; font-size: 13px; margin-bottom: 18px; text-align: center; max-width: 760px; }
+  .wrap { width: min(1100px, 100%); }
+  video {
+    width: 100%; aspect-ratio: 16/9; background: #000; border-radius: 14px;
+    box-shadow: 0 24px 60px rgba(0,0,0,.65), 0 0 0 1px #1d1d28; object-fit: contain;
+  }
   .row { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 14px; align-items: center; }
-  button, a.btn {
-    appearance: none; border: 1px solid #2a2a37; background: #15151d; color: #e8e8ef;
-    padding: 8px 14px; border-radius: 999px; font-size: 13px; cursor: pointer; text-decoration: none;
+  a.btn {
+    border: 1px solid #2a2a37; background: #15151d; color: #ecebf2; padding: 8px 14px;
+    border-radius: 999px; font-size: 13px; text-decoration: none;
   }
-  button:hover, a.btn:hover { background: #1e1e29; }
-  .status { margin-top: 12px; font-size: 13px; color: #8b8b9a; }
-  .note { margin-top: 20px; padding: 12px 15px; border: 1px solid #23232f; border-radius: 10px; background: #101017; font-size: 12.5px; color: #9a9aab; line-height: 1.6; }
+  a.btn:hover { background: #1e1e29; }
+  .specs { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+  .chip { font-size: 11.5px; color: #a9a9bb; border: 1px solid #23232f; background: #101017; padding: 4px 10px; border-radius: 999px; }
+  .note { margin-top: 20px; padding: 12px 15px; border: 1px solid #23232f; border-radius: 10px; background: #101017; font-size: 12.5px; color: #9a9aab; }
+  .note b { color: #cfcfdc; }
 </style>
 </head>
 <body>
   <div class="wrap">
-    <h1>One Punch Man — S01E01 (332 clips, merged in order)</h1>
-    <div class="sub">
-      Private playback only. This page is served locally in your session; the video itself is the release
-      asset <code>mykrwtttt/testing → opm-s01e01</code> (1.48 GB, byte-range capable so you can seek).
-    </div>
+    <h1>SAITAMA — aura edit</h1>
+    <div class="sub">40 beat-synced shots from One Punch Man S01E01 · original 146 BPM track synthesized from scratch · 4K master available</div>
 
-    <video id="player" controls preload="metadata" playsinline
-      src="https://github.com/mykrwtttt/testing/releases/download/opm-s01e01/opm-s01e01-full.mp4"></video>
+    <video id="player" controls preload="metadata" playsinline poster="media/poster.jpg" src="media/edit-720p.mp4"></video>
 
     <div class="row">
-      <a class="btn" href="https://github.com/mykrwtttt/testing/releases/download/opm-s01e01/opm-s01e01-full.mp4" download>Download the file</a>
-      <button id="reload">Reload player</button>
+      <a class="btn" href="media/edit-720p.mp4" download>Download preview (720p)</a>
+      <a class="btn" href="https://github.com/mykrwtttt/testing/actions/runs/47894578821/artifacts">4K master (artifact, 388 MB)</a>
     </div>
 
-    <div class="status" id="status">Loading…</div>
+    <div class="specs">
+      <span class="chip">3840×2160 master</span>
+      <span class="chip">30 fps</span>
+      <span class="chip">42.9 s</span>
+      <span class="chip">146 BPM</span>
+      <span class="chip">punch-in zooms</span>
+      <span class="chip">speed ramps</span>
+      <span class="chip">impact flashes</span>
+      <span class="chip">chromatic aberration</span>
+      <span class="chip">film grain + vignette</span>
+      <span class="chip">letterbox</span>
+    </div>
 
     <div class="note">
-      If the player stalls on this 1.48 GB file, download it and play locally — that's the smoothest path and
-      keeps it completely private. No filters, crops or metadata stripping are applied: this is the clean,
-      lossless merge of the original clips.
+      <b>How it was built:</b> ffmpeg scene-detects the episode into shot boundaries, picks 40 of them across the
+      whole runtime, snaps every cut to the beat grid, renders each shot with its own effect stack, then stitches,
+      upscales to 4K and muxes the synthesized track (kick/snare/hats/bass/risers/impacts, loudness-normalised).
+      <br><br>
+      <b>Usage:</b> the footage is Madhouse / ONE・村田雄介, taken from animeclips.online — kept for personal use, not
+      cleared for monetised uploads. Everything else (edit, music, grade) is generated here.
     </div>
   </div>
-<script>
-  const player = document.getElementById('player');
-  const status = document.getElementById('status');
-  const show = () => {
-    if (!isFinite(player.duration)) return;
-    const m = Math.floor(player.duration / 60), s = Math.round(player.duration % 60);
-    status.textContent = `${m}m ${s}s · ${player.videoWidth}×${player.videoHeight} · ${(player.buffered.length ? 'buffering ok' : 'loading')}`;
-  };
-  player.addEventListener('loadedmetadata', show);
-  player.addEventListener('progress', show);
-  player.addEventListener('error', () => {
-    status.textContent = 'Could not load the release asset in this browser. Use "Download the file" instead.';
-  });
-  document.getElementById('reload').onclick = () => { player.load(); };
-</script>
 </body>
 </html>
