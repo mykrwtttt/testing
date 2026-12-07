@@ -106,6 +106,7 @@ async function diag(page) {
   try {
     await fs.mkdir(DEBUG_DIR, { recursive: true });
     await fs.writeFile(path.join(DEBUG_DIR, 'diagnostics.json'), JSON.stringify(info, null, 2));
+    await flushLog();
   } catch {}
   log('diagnostics:', JSON.stringify({ ...info, bodyText: undefined }));
   return info;
@@ -131,6 +132,7 @@ async function dumpDebug(page, tag) {
       JSON.stringify(entries, null, 2),
     );
     log(`debug dump written for "${tag}" (${entries.length} entries)`);
+    await flushLog();
   } catch (e) {
     log('debug dump failed:', e.message);
   }

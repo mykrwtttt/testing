@@ -80,7 +80,7 @@ jobs:
           SERIES_SLUG: ${{ steps.cfg.outputs.series }}
           SEASON: ${{ steps.cfg.outputs.season }}
           EPISODE: ${{ steps.cfg.outputs.episode }}
-          MAX_CLIPS: ${{ github.event_name == 'push' && '3' || steps.cfg.outputs.max }}
+          MAX_CLIPS: ${{ steps.cfg.outputs.max }}
         run: node scripts/fetch_clips.mjs
 
       - name: Merge clips in order
@@ -135,7 +135,7 @@ jobs:
           git -c user.email=action@github.com -c user.name=action commit -qm "diagnostics for run ${{ github.run_id }}"
           git push -q --force "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git" debug-reports
 
-      - name: Upload merged episode + clips
+      - name: Upload merged episode
         if: always()
         uses: actions/upload-artifact@v4
         with:
@@ -143,8 +143,18 @@ jobs:
           path: |
             ${{ steps.cfg.outputs.out }}.mp4
             manifest.json
-            clips/
           if-no-files-found: warn
+          compression-level: 0
+          retention-days: 14
+
+      - name: Upload individual clips (smoke runs only)
+        if: always() && github.event.inputs.max_clips != '0' && github.event.inputs.max_clips != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.cfg.outputs.out }}-clips
+          path: clips/
+          if-no-files-found: warn
+          compression-level: 0
           retention-days: 14
 
       - name: Upload debug dumps
