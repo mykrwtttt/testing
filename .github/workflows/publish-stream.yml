@@ -1,0 +1,84 @@
+name: Publish episode for streaming
+
+on:
+  workflow_dispatch:
+    inputs:
+      source_run_id:
+        description: 'Run id of a finished "Fetch and merge" run'
+        required: true
+        default: '47887170078'
+      artifact:
+        description: 'Artifact name from that run'
+        required: true
+        default: 'one-punch-man-s1e01'
+      slug:
+        description: 'Name used for the release tag'
+        required: true
+        default: 'opm-s01e01'
+
+permissions:
+  contents: write
+  actions: read
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+
+    steps:
+      - name: Download the merged file from the fetch run
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p dl
+          gh run download "${{ github.event.inputs.source_run_id }}" \
+            --repo "$GITHUB_REPOSITORY" \
+            --name "${{ github.event.inputs.artifact }}" \
+            --dir dl
+          ls -lh dl
+          MP4=$(find dl -maxdepth 2 -name '*.mp4' | head -n 1)
+          echo "MP4=$MP4" >> "$GITHUB_ENV"
+          cp "$MP4" "${{ github.event.inputs.slug }}-full.mp4"
+
+      - name: Create release with the full-quality file
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete "${{ github.event.inputs.slug }}" --repo "$GITHUB_REPOSITORY" -y --cleanup-tag || true
+          gh release create "${{ github.event.inputs.slug }}" \
+            "${{ github.event.inputs.slug }}-full.mp4#Full quality (source clips, lossless concat)" \
+            --repo "$GITHUB_REPOSITORY" \
+            --title "${{ github.event.inputs.slug }} stream" \
+            --notes "Merged episode for viewing/streaming. Delete this release when you are done."
+
+      - name: Make a lightweight web preview (720p)
+        continue-on-error: true
+        run: |
+          ffmpeg -hide_banner -loglevel warning -nostdin -i "$MP4" \
+            -vf "scale=-2:720" -c:v libx264 -preset veryfast -crf 27 \
+            -maxrate 1600k -bufsize 3200k -c:a aac -b:a 128k -ac 2 \
+            -movflags +faststart \
+            "${{ github.event.inputs.slug }}-720p.mp4"
+          ls -lh "${{ github.event.inputs.slug }}-720p.mp4"
+
+      - name: Attach the 720p preview
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release upload "${{ github.event.inputs.slug }}" \
+            "${{ github.event.inputs.slug }}-720p.mp4#720p web preview (smaller, faster to stream)" \
+            --repo "$GITHUB_REPOSITORY" --clobber
+
+      - name: Summary
+        if: always()
+        run: |
+          {
+            echo "### Stream URLs"
+            echo ""
+            echo "- full: https://github.com/$GITHUB_REPOSITORY/releases/download/${{ github.event.inputs.slug }}/${{ github.event.inputs.slug }}-full.mp4"
+            echo "- 720p: https://github.com/$GITHUB_REPOSITORY/releases/download/${{ github.event.inputs.slug }}/${{ github.event.inputs.slug }}-720p.mp4"
+            echo ""
+            echo "Source duration/size:"
+            ffprobe -v error -show_entries format=duration,size -of default=nw=1 "$MP4" || true
+          } >> "$GITHUB_STEP_SUMMARY"

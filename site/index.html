@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>One Punch Man S01E01 — merged clips</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; min-height: 100vh; background: #0b0b0f; color: #e8e8ef;
+    font: 15px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    display: flex; flex-direction: column; align-items: center;
+    padding: 28px 18px 48px;
+  }
+  h1 { font-size: 19px; font-weight: 650; margin: 0 0 4px; letter-spacing: .2px; }
+  .sub { color: #8b8b9a; font-size: 13px; margin-bottom: 18px; text-align: center; }
+  .wrap { width: min(1100px, 100%); }
+  video {
+    width: 100%; aspect-ratio: 16/9; background: #000;
+    border-radius: 12px; box-shadow: 0 18px 50px rgba(0,0,0,.55);
+  }
+  .row { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 14px; align-items: center; }
+  button, a.btn {
+    appearance: none; border: 1px solid #2a2a37; background: #15151d; color: #e8e8ef;
+    padding: 8px 14px; border-radius: 999px; font-size: 13px; cursor: pointer;
+    text-decoration: none; transition: .15s;
+  }
+  button:hover, a.btn:hover { background: #1e1e29; border-color: #3a3a4c; }
+  button.active { background: #f5c542; border-color: #f5c542; color: #14140f; font-weight: 650; }
+  .status { margin-top: 12px; font-size: 13px; color: #8b8b9a; }
+  .note {
+    margin-top: 22px; padding: 13px 15px; border: 1px solid #23232f; border-radius: 10px;
+    background: #101017; font-size: 12.5px; color: #9a9aab; line-height: 1.6;
+  }
+  code { background: #1b1b25; padding: 1px 5px; border-radius: 4px; font-size: 12px; }
+</style>
+</head>
+<body>
+  <div class="wrap">
+    <h1>One Punch Man — Season 1, Episode 1</h1>
+    <div class="sub">332 short clips pulled from animeclips.online and concatenated in episode order</div>
+
+    <video id="player" controls preload="metadata" playsinline
+      src="https://github.com/mykrwtttt/testing/releases/download/opm-s01e01/opm-s01e01-full.mp4"></video>
+
+    <div class="row">
+      <button id="btnFull" class="active">Full quality (1.48 GB)</button>
+      <button id="btn720">720p preview (~faster)</button>
+      <a class="btn" id="dlFull" href="https://github.com/mykrwtttt/testing/releases/download/opm-s01e01/opm-s01e01-full.mp4" download>Download full</a>
+      <a class="btn" href="https://github.com/mykrwtttt/testing/releases/download/opm-s01e01/opm-s01e01-720p.mp4" download>Download 720p</a>
+    </div>
+
+    <div class="status" id="status">Loading video… if nothing plays yet, the release asset is still uploading — refresh in a minute.</div>
+
+    <div class="note">
+      Streaming comes straight from the GitHub release
+      <code>mykrwtttt/testing → opm-s01e01</code>, which supports byte ranges, so you can seek.
+      If playback stutters on the 1.48 GB file, switch to the 720p version.
+      The release is public on GitHub — delete it once you've watched if you don't want it kept there.
+    </div>
+  </div>
+
+<script>
+  const full = 'https://github.com/mykrwtttt/testing/releases/download/opm-s01e01/opm-s01e01-full.mp4';
+  const small = 'https://github.com/mykrwtttt/testing/releases/download/opm-s01e01/opm-s01e01-720p.mp4';
+  const player = document.getElementById('player');
+  const status = document.getElementById('status');
+  const bF = document.getElementById('btnFull');
+  const b7 = document.getElementById('btn720');
+
+  function setSrc(url, label) {
+    const t = player.currentTime;
+    player.src = url;
+    player.load();
+    player.addEventListener('loadedmetadata', () => {
+      if (t && isFinite(t)) player.currentTime = Math.min(t, player.duration || t);
+      status.textContent = `${label} · ${Math.floor(player.duration / 60)}m ${Math.round(player.duration % 60)}s · ${player.videoWidth}×${player.videoHeight}`;
+    }, { once: true });
+  }
+
+  bF.onclick = () => { bF.classList.add('active'); b7.classList.remove('active'); setSrc(full, 'Full quality'); };
+  b7.onclick = () => { b7.classList.add('active'); bF.classList.remove('active'); setSrc(small, '720p preview'); };
+
+  player.addEventListener('loadedmetadata', () => {
+    status.textContent = `${Math.floor(player.duration / 60)}m ${Math.round(player.duration % 60)}s · ${player.videoWidth}×${player.videoHeight} · streaming`;
+  });
+  player.addEventListener('error', () => {
+    status.textContent = 'Not available yet (release asset still uploading or expired) — refresh in a minute.';
+  });
+</script>
+</body>
+</html>
