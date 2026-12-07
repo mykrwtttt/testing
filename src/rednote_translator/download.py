@@ -169,6 +169,18 @@ def _ydl_options(workdir: Path, cookies: Path | None) -> dict:
     return options
 
 
+_LAST_DOWNLOAD_ERROR: list[str] = []
+
+
+def _set_last_error(message: str) -> None:
+    _LAST_DOWNLOAD_ERROR.clear()
+    _LAST_DOWNLOAD_ERROR.append(message)
+
+
+def _ydl_take_error() -> str:
+    return _LAST_DOWNLOAD_ERROR[-1] if _LAST_DOWNLOAD_ERROR else ""
+
+
 class _YdlLogger:
     """Route yt-dlp chatter through our logger."""
 
@@ -185,6 +197,7 @@ class _YdlLogger:
 
     def error(self, msg: str) -> None:  # noqa: D102
         LOG.error("yt-dlp: %s", msg)
+        _set_last_error(f"yt-dlp: {msg.strip()[:400]}")
 
 
 def _download_with_ytdlp(url: str, workdir: Path) -> tuple[Path, dict] | None:
@@ -198,6 +211,7 @@ def _download_with_ytdlp(url: str, workdir: Path) -> tuple[Path, dict] | None:
 
     cookie = _write_cookies(workdir)
     LOG.info("Downloading video with yt-dlp")
+    _ydl_take_error()
     try:
         with YoutubeDL(_ydl_options(workdir, cookie)) as ydl:
             info = ydl.extract_info(url, download=True)
@@ -214,6 +228,7 @@ def _download_with_ytdlp(url: str, workdir: Path) -> tuple[Path, dict] | None:
     except Exception as exc:  # noqa: BLE001 - yt-dlp raises many types
         message = str(exc).replace("\n", " ")[:400]
         LOG.warning("yt-dlp failed: %s", message)
+        _set_last_error(f"yt-dlp: {message}")
         return None
 
     if not path.exists():  # merged into mp4
@@ -317,8 +332,8 @@ def _download_direct(url: str, dest: Path) -> Path:
 
 def fetch_video(raw_url: str, workdir: Path, ffmpeg_exe: str = "ffmpeg") -> SourceVideo:
     """Download the note video into ``workdir`` and return a handle."""
-    url = extract_url(raw_url)
-    url = normalise_host(url)
+    original_url = extract_url(raw_url)
+    url = normalise_host(original_url)
     url = resolve_share_link(url)
     url = normalise_host(url)
     cache_file = workdir / "source.json"
@@ -345,9 +360,26 @@ def fetch_video(raw_url: str, workdir: Path, ffmpeg_exe: str = "ffmpeg") -> Sour
             direct = _download_direct(url, workdir / "video" / "source.mp4")
             result = (direct, {"title": video_id(url), "webpage_url": url})
         elif is_rednote_url(url):
-            stream_url, title = _scrape_note(url, workdir)
-            direct = _download_direct(stream_url, workdir / "video" / "source.mp4")
-            result = (direct, {"title": title or video_id(url), "webpage_url": url})
+            # The token in share links can be bound to the domain it was issued
+            # for, so try both the canonical and the original host.
+            hosts = [url] if original_url == url else [url, original_url]
+            errors = [_ydl_take_error()] if _ydl_take_error() else []
+            for candidate in hosts:
+                try:
+                    stream_url, title = _scrape_note(candidate, workdir)
+                    direct = _download_direct(stream_url, workdir / "video" / "source.mp4")
+                    result = (direct, {"title": title or video_id(url), "webpage_url": url})
+                    break
+                except PipelineError as exc:
+                    errors.append(f"{candidate.split('?')[0]}: {exc}")
+                    LOG.warning("Scrape attempt failed: %s", str(exc)[:200])
+            if result is None:
+                raise PipelineError(
+                    "Could not download this RedNote video. Attempts:\n  - "
+                    + "\n  - ".join(errors[-4:])
+                    + "\nRedNote rate-limits datacenter IPs. Add a cookies.txt "
+                    "export as the repository secret XHS_COOKIES_B64 and re-run."
+                )
         else:
             # One more attempt: yt-dlp handles thousands of sites (YouTube, X, ...)
             result = _download_with_ytdlp(url, workdir)

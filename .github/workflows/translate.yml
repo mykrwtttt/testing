@@ -240,6 +240,7 @@ jobs:
             work/output/quality-report.md
             work/output/run.json
             work/output/timeline.md
+            work/output/error.log
             work/translation_cache.json
           if-no-files-found: warn
           retention-days: 14
@@ -257,6 +258,16 @@ jobs:
             cat work/output/timeline.md >> "$GITHUB_STEP_SUMMARY"
             echo "" >> "$GITHUB_STEP_SUMMARY"
             echo "</details>" >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Show the failure
+        if: failure()
+        run: |
+          if [ -f work/output/error.log ]; then
+            echo "## Failure details" >> "$GITHUB_STEP_SUMMARY"
+            echo '```' >> "$GITHUB_STEP_SUMMARY"
+            tail -60 work/output/error.log >> "$GITHUB_STEP_SUMMARY"
+            echo '```' >> "$GITHUB_STEP_SUMMARY"
           fi
 
       - name: Explain failures
