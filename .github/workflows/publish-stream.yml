@@ -15,6 +15,10 @@ on:
         description: 'Name used for the release tag'
         required: true
         default: 'opm-s01e01'
+  push:
+    branches: [arena/09a11a2e-testing]
+    paths:
+      - 'publish-trigger.txt'
 
 permissions:
   contents: write
@@ -26,29 +30,43 @@ jobs:
     timeout-minutes: 120
 
     steps:
+      - name: Resolve inputs
+        run: |
+          src="${{ env.source_run_id }}"
+          art="${{ env.artifact }}"
+          slug="${{ env.slug }}"
+          if [ -z "$src" ] && [ -f publish-trigger.txt ]; then
+            src=$(sed -n '1p' publish-trigger.txt | tr -d '\r\n ')
+            art=$(sed -n '2p' publish-trigger.txt | tr -d '\r\n ')
+            slug=$(sed -n '3p' publish-trigger.txt | tr -d '\r\n ')
+          fi
+          echo "source_run_id=${src:-47887170078}" >> "$GITHUB_ENV"
+          echo "artifact=${art:-one-punch-man-s1e01}" >> "$GITHUB_ENV"
+          echo "slug=${slug:-opm-s01e01}" >> "$GITHUB_ENV"
+
       - name: Download the merged file from the fetch run
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           mkdir -p dl
-          gh run download "${{ github.event.inputs.source_run_id }}" \
+          gh run download "${{ env.source_run_id }}" \
             --repo "$GITHUB_REPOSITORY" \
-            --name "${{ github.event.inputs.artifact }}" \
+            --name "${{ env.artifact }}" \
             --dir dl
           ls -lh dl
           MP4=$(find dl -maxdepth 2 -name '*.mp4' | head -n 1)
           echo "MP4=$MP4" >> "$GITHUB_ENV"
-          cp "$MP4" "${{ github.event.inputs.slug }}-full.mp4"
+          cp "$MP4" "${{ env.slug }}-full.mp4"
 
       - name: Create release with the full-quality file
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release delete "${{ github.event.inputs.slug }}" --repo "$GITHUB_REPOSITORY" -y --cleanup-tag || true
-          gh release create "${{ github.event.inputs.slug }}" \
-            "${{ github.event.inputs.slug }}-full.mp4#Full quality (source clips, lossless concat)" \
+          gh release delete "${{ env.slug }}" --repo "$GITHUB_REPOSITORY" -y --cleanup-tag || true
+          gh release create "${{ env.slug }}" \
+            "${{ env.slug }}-full.mp4#Full quality (source clips, lossless concat)" \
             --repo "$GITHUB_REPOSITORY" \
-            --title "${{ github.event.inputs.slug }} stream" \
+            --title "${{ env.slug }} stream" \
             --notes "Merged episode for viewing/streaming. Delete this release when you are done."
 
       - name: Make a lightweight web preview (720p)
@@ -58,16 +76,16 @@ jobs:
             -vf "scale=-2:720" -c:v libx264 -preset veryfast -crf 27 \
             -maxrate 1600k -bufsize 3200k -c:a aac -b:a 128k -ac 2 \
             -movflags +faststart \
-            "${{ github.event.inputs.slug }}-720p.mp4"
-          ls -lh "${{ github.event.inputs.slug }}-720p.mp4"
+            "${{ env.slug }}-720p.mp4"
+          ls -lh "${{ env.slug }}-720p.mp4"
 
       - name: Attach the 720p preview
         continue-on-error: true
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release upload "${{ github.event.inputs.slug }}" \
-            "${{ github.event.inputs.slug }}-720p.mp4#720p web preview (smaller, faster to stream)" \
+          gh release upload "${{ env.slug }}" \
+            "${{ env.slug }}-720p.mp4#720p web preview (smaller, faster to stream)" \
             --repo "$GITHUB_REPOSITORY" --clobber
 
       - name: Summary
@@ -76,8 +94,8 @@ jobs:
           {
             echo "### Stream URLs"
             echo ""
-            echo "- full: https://github.com/$GITHUB_REPOSITORY/releases/download/${{ github.event.inputs.slug }}/${{ github.event.inputs.slug }}-full.mp4"
-            echo "- 720p: https://github.com/$GITHUB_REPOSITORY/releases/download/${{ github.event.inputs.slug }}/${{ github.event.inputs.slug }}-720p.mp4"
+            echo "- full: https://github.com/$GITHUB_REPOSITORY/releases/download/${{ env.slug }}/${{ env.slug }}-full.mp4"
+            echo "- 720p: https://github.com/$GITHUB_REPOSITORY/releases/download/${{ env.slug }}/${{ env.slug }}-720p.mp4"
             echo ""
             echo "Source duration/size:"
             ffprobe -v error -show_entries format=duration,size -of default=nw=1 "$MP4" || true
