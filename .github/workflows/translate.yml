@@ -196,10 +196,46 @@ jobs:
           mkdir -p models
           python -m rednote_translator models --dir models
 
+      # ------------------------------------------------- browser-grade prefetch
+      # RedNote only serves video streams to requests that look like real
+      # browsers.  XHS-Downloader impersonates Chrome at the TLS layer and can
+      # extract the stream without cookies (low resolution).  If it succeeds,
+      # the pipeline uses the file and skips its own downloader.
+      - name: Prefetch video (XHS-Downloader)
+        if: ${{ !inputs.demo && inputs.video_url != '' }}
+        continue-on-error: true
+        env:
+          VIDEO_URL: ${{ inputs.video_url }}
+          COOKIE_B64: ${{ inputs.cookies_b64 || secrets.XHS_COOKIES_B64 }}
+        run: |
+          set -e
+          mkdir -p work/video
+          if [ -s work/video/source.mp4 ]; then
+            echo "work/video/source.mp4 already present (work cache) - skipping prefetch"
+            exit 0
+          fi
+          git clone -q --depth 1 https://github.com/JoeanAmier/XHS-Downloader /tmp/xhsdl
+          if command -v uv >/dev/null 2>&1; then
+            uv venv /tmp/xhsenv --python 3.12 -q
+            uv pip install -q --python /tmp/xhsenv/bin/python -r /tmp/xhsdl/requirements.txt
+          else
+            /usr/bin/python3 -m venv /tmp/xhsenv || python3 -m venv /tmp/xhsenv
+            /tmp/xhsenv/bin/pip install -q --upgrade pip
+            /tmp/xhsenv/bin/pip install -q -r /tmp/xhsdl/requirements.txt
+          fi
+          COOKIE_ARG=""
+          if [ -n "$COOKIE_B64" ]; then
+            echo "$COOKIE_B64" | base64 -d > /tmp/xhs_cookies.txt || true
+            [ -s /tmp/xhs_cookies.txt ] && COOKIE_ARG="@/tmp/xhs_cookies.txt"
+          fi
+          /tmp/xhsenv/bin/python tools/xhs_prefetch.py "$VIDEO_URL" work/video/source.mp4 /tmp/xhsdl $COOKIE_ARG
+          ls -la work/video/
+
       # ----------------------------------------------------------------- the work
       - name: Translate the video
         env:
           INPUT_VIDEO_URL: ${{ inputs.video_url }}
+          INPUT_VIDEO_FILE: work/video/source.mp4
           INPUT_DEMO_VIDEO: ${{ inputs.demo }}
           INPUT_OCR_BACKEND: ${{ inputs.ocr_backend }}
           INPUT_WHISPER_SIZE: ${{ inputs.whisper_size }}

@@ -174,6 +174,7 @@ class Pipeline:
 
         # 1) Download ----------------------------------------------------
         started = self.step("Download source video")
+        preset = os.environ.get("INPUT_VIDEO_FILE") or os.environ.get("VIDEO_FILE") or ""
         if settings.demo:
             source_path = Path(settings.demo_path or "assets/demo/sample.mp4")
             if not source_path.exists():
@@ -181,6 +182,17 @@ class Pipeline:
                     "Demo mode was requested but assets/demo/sample.mp4 is missing"
                 )
             title, duration, webpage, video_path = "demo", 0.0, "local", source_path
+        elif preset and Path(preset).exists():
+            LOG.info("Using pre-fetched source video: %s", preset)
+            video_path = Path(preset)
+            meta_file = video_path.with_suffix(".meta.json")
+            title = video_path.stem
+            if meta_file.exists():
+                try:
+                    title = json.loads(meta_file.read_text(encoding="utf-8")).get("title") or title
+                except (OSError, json.JSONDecodeError):
+                    pass
+            title, duration, webpage = title or "rednote-video", 0.0, settings.url or "local"
         else:
             if not settings.url:
                 raise PipelineError("INPUT_VIDEO_URL is empty - paste a RedNote video URL")
