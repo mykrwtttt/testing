@@ -58,12 +58,17 @@ jobs:
 
       - name: Install system tools
         run: |
-          sudo apt-get update -qq
-          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+          # Time-boxed, best effort - the pipeline degrades gracefully without
+          # system FFmpeg/Tesseract (imageio-ffmpeg + RapidOCR).
+          sudo apt-get update -qq \
+            -o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20 \
+            -o Acquire::Retries=2 || echo "::warning::apt update failed - continuing"
+          timeout 420 sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
             ffmpeg tesseract-ocr tesseract-ocr-jpn tesseract-ocr-eng \
-            libegl1 libgl1
-          ffmpeg -version | head -1
-          tesseract --list-langs
+            libegl1 libgl1 \
+            || echo "::warning::system tools install failed - using bundled FFmpeg + RapidOCR"
+          ffmpeg -version | head -1 || true
+          tesseract --list-langs || true
 
       - uses: actions/setup-python@v5
         with:
@@ -88,7 +93,7 @@ jobs:
 
       - name: Run the full pipeline on it
         env:
-          OCR_BACKEND: tess
+          OCR_BACKEND: auto
           WHISPER_SIZE: tiny
           TRANSLATOR: phrasebook
           INPUT_RESULTS_DIR: results
