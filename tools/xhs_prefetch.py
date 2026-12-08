@@ -73,15 +73,16 @@ def pick_best_url(urls: list[str]) -> str | None:
 
 
 def download_direct(url: str, dest: Path) -> bool:
-    from curl_cffi.requests import stream
-
     print(f"xhs-prefetch: direct download {url.split('?')[0][:110]}")
     try:
-        with stream("GET", url, impersonate="chrome146", timeout=60) as response:
-            response.raise_for_status()
-            with open(dest, "wb") as handle:
-                for chunk in response.iter_content(1 << 20):
-                    handle.write(chunk)
+        from curl_cffi.requests import Session
+
+        with Session(impersonate="chrome146", timeout=(15, 300)) as session:
+            with session.stream("GET", url) as response:
+                response.raise_for_status()
+                with open(dest, "wb") as handle:
+                    for chunk in response.iter_content(1 << 20):
+                        handle.write(chunk)
     except Exception as exc:  # noqa: BLE001 - fall back to toolkit download
         print(f"xhs-prefetch: direct download failed ({exc})", file=sys.stderr)
         dest.unlink(missing_ok=True)
