@@ -209,27 +209,53 @@ jobs:
           COOKIE_B64: ${{ inputs.cookies_b64 || secrets.XHS_COOKIES_B64 }}
         run: |
           set -e
-          mkdir -p work/video
+          mkdir -p work/video work/output
+          exec > >(tee -a work/output/prefetch.log) 2>&1
           if [ -s work/video/source.mp4 ]; then
             echo "work/video/source.mp4 already present (work cache) - skipping prefetch"
             exit 0
           fi
+          echo "--- toolchain ---"
+          command -v uv && uv --version || echo "no uv"
+          /usr/bin/python3 --version || true
           git clone -q --depth 1 https://github.com/JoeanAmier/XHS-Downloader /tmp/xhsdl
+          PY=""
           if command -v uv >/dev/null 2>&1; then
-            uv venv /tmp/xhsenv --python 3.12 -q
-            uv pip install -q --python /tmp/xhsenv/bin/python -r /tmp/xhsdl/requirements.txt
-          else
-            /usr/bin/python3 -m venv /tmp/xhsenv || python3 -m venv /tmp/xhsenv
-            /tmp/xhsenv/bin/pip install -q --upgrade pip
-            /tmp/xhsenv/bin/pip install -q -r /tmp/xhsdl/requirements.txt
+            uv venv /tmp/xhsenv --python 3.12 -q && \
+              uv pip install -q --python /tmp/xhsenv/bin/python -r /tmp/xhsdl/requirements.txt && \
+              PY=/tmp/xhsenv/bin/python
+          fi
+          if [ -z "$PY" ]; then
+            /usr/bin/python3 -m venv /tmp/xhsenv 2>/dev/null || python3 -m venv /tmp/xhsenv 2>/dev/null || true
+            if [ -x /tmp/xhsenv/bin/python ]; then
+              /tmp/xhsenv/bin/pip install -q --upgrade pip
+              /tmp/xhsenv/bin/pip install -q -r /tmp/xhsdl/requirements.txt
+              PY=/tmp/xhsenv/bin/python
+            fi
+          fi
+          if [ -z "$PY" ]; then
+            # last resort: use the workflow interpreter with a --target install
+            pip install -q --target /tmp/xhsdeps -r /tmp/xhsdl/requirements.txt
+            export PYTHONPATH="/tmp/xhsdeps:/tmp/xhsdl"
+            PY=python
           fi
           COOKIE_ARG=""
           if [ -n "$COOKIE_B64" ]; then
             echo "$COOKIE_B64" | base64 -d > /tmp/xhs_cookies.txt || true
             [ -s /tmp/xhs_cookies.txt ] && COOKIE_ARG="@/tmp/xhs_cookies.txt"
+            echo "cookies provided: ${#COOKIE_B64} bytes b64"
+          else
+            echo "no cookies configured - using anonymous session"
           fi
-          /tmp/xhsenv/bin/python tools/xhs_prefetch.py "$VIDEO_URL" work/video/source.mp4 /tmp/xhsdl $COOKIE_ARG
-          ls -la work/video/
+          set +e
+          $PY tools/xhs_prefetch.py "$VIDEO_URL" work/video/source.mp4 /tmp/xhsdl $COOKIE_ARG
+          rc=$?
+          set -e
+          ls -la work/video/ || true
+          if [ $rc -ne 0 ]; then
+            echo "::error title=Prefetch (XHS-Downloader) failed::exit $rc - see work/output/prefetch.log in the delivery"
+            exit $rc
+          fi
 
       # ----------------------------------------------------------------- the work
       - name: Translate the video
@@ -330,12 +356,14 @@ jobs:
           copy_one work/output/voiceover_sync.json voiceover_sync.json
           copy_one work/output/timeline.md timeline.md
           copy_one work/output/error.log error.log
+          copy_one work/output/prefetch.log prefetch.log
           {
             echo "run: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
             echo "commit: $GITHUB_SHA"
             echo "date: $(date -u +%FT%TZ)"
             echo "--- results ---";  ls -la results 2>/dev/null || echo "(none)"
             echo "--- work/output ---"; ls -la work/output 2>/dev/null || echo "(none)"
+            echo "--- work/video ---"; ls -la work/video 2>/dev/null || echo "(none)"
           } > deliveries/diagnostics.txt
           git fetch origin "$GITHUB_REF_NAME"
           git reset --soft "origin/$GITHUB_REF_NAME"
