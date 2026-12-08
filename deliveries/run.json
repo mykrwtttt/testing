@@ -1,0 +1,96 @@
+{
+  "steps": [
+    {
+      "step": "Download model weights",
+      "at": "16:00:23",
+      "seconds": 1.0
+    },
+    {
+      "step": "Download source video",
+      "at": "16:00:24",
+      "seconds": 0.1
+    },
+    {
+      "step": "Detect Japanese captions (OCR)",
+      "at": "16:00:24",
+      "seconds": 14.9
+    },
+    {
+      "step": "Translate Japanese captions",
+      "at": "16:00:39",
+      "engine": "phrasebook",
+      "seconds": 0.0
+    },
+    {
+      "step": "Transcribe Japanese speech (Whisper)",
+      "at": "16:00:39",
+      "seconds": 0.6
+    },
+    {
+      "step": "Translate speech",
+      "at": "16:00:39",
+      "engine": "phrasebook",
+      "seconds": 0.0
+    },
+    {
+      "step": "Synthesise English voice-over (Piper)",
+      "at": "16:00:39",
+      "seconds": 0.7
+    },
+    {
+      "step": "Build English subtitles",
+      "at": "16:00:40",
+      "seconds": 0.0
+    },
+    {
+      "step": "Render final video (FFmpeg)",
+      "at": "16:00:40",
+      "seconds": 3.2
+    }
+  ],
+  "title": "demo",
+  "source_url": "local",
+  "source_duration": 12.0,
+  "source_resolution": "720x1280",
+  "fps": 30.0,
+  "ocr": {
+    "recogniser": "ppocr-chinese",
+    "sampled_frames": 24,
+    "frames_with_captions": 22,
+    "ocr_available": true,
+    "sample_fps": 2.0,
+    "ocr_readings": 24,
+    "caption_seconds": 12.0,
+    "caption_coverage": 1.0,
+    "caption_events": 3,
+    "captions_with_text": 3,
+    "region": {
+      "x": 59,
+      "y": 1027,
+      "w": 606,
+      "h": 70,
+      "confidence": 0.9,
+      "source": "ocr"
+    }
+  },
+  "asr": {
+    "segments": 0,
+    "language_probability": 1.0,
+    "compute_type": "int8",
+    "vad": "energy",
+    "speech_seconds": 8.83,
+    "demo_fallback": true
+  },
+  "captions": {
+    "cues": 3,
+    "font_size": 30,
+    "margin_v": 268,
+    "above_caption_region": true
+  },
+  "output": {
+    "duration": 12.0,
+    "resolution": "720x1280",
+    "size_mb": 0.53
+  },
+  "elapsed_seconds": 20.4
+}
