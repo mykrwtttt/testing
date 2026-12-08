@@ -1,19 +1,17 @@
 #!/usr/bin/env python3
-"""Prefetch a RedNote/Xiaohongshu video at the best available quality.
+"""Prefetch a RedNote/Xiaohongshu video with the XHS-Downloader toolkit.
 
-RedNote only serves video streams to browser-like requests; plain HTTP
-clients and yt-dlp hit the login wall from datacenter IPs.  XHS-Downloader
-impersonates Chrome at the TLS layer (curl_cffi), so its extraction works
-without an account.  This driver then downloads the *master* stream URL
-directly (``originVideoKey`` -> sns-video-bd CDN = original quality) with a
-fast single-request transfer instead of the toolkit's paced downloader.
+RedNote serves video streams only to requests that look like real browsers;
+plain HTTP clients (and yt-dlp) get a login wall from datacenter IPs.  The
+XHS-Downloader project impersonates Chrome at the TLS layer (curl_cffi) and
+works without cookies (low resolution), so the pipeline can grab the source
+video with it before falling back to its own downloader.
 
 Run inside an environment with XHS-Downloader's requirements installed and
 its repository checked out:
 
-    python tools/xhs_prefetch.py <note-url> <dest.mp4> <xhs-downloader-repo> [cookie]
+    python tools/xhs_prefetch.py <note-url> <dest.mp4> <xhs-downloader-repo> [cookie-header]
 
-``cookie`` may be a raw Cookie header or ``@/path/to/cookies.txt`` (Netscape).
 Writes <dest.mp4> plus <dest>.meta.json ({"title": ...}) on success.
 Exit codes: 0 ok, 3 extraction failed, 4 no video file produced.
 """
@@ -40,70 +38,20 @@ def cookie_header_from_netscape(path: Path) -> str:
     return "; ".join(pairs)
 
 
-def harvest_anonymous_cookies() -> str:
-    """Visit the site once and keep the device/session cookies it hands out.
-
-    XHS-Downloader's docs note that even a non-logged-in cookie unlocks the
-    higher-quality stream list (原画 needs no account).
-    """
-    try:
-        from curl_cffi.requests import get
-
-        response = get(
-            "https://www.xiaohongshu.com/explore",
-            impersonate="chrome146",
-            timeout=15,
-            allow_redirects=True,
-        )
-        cookies = "; ".join(f"{k}={v}" for k, v in response.cookies.items())
-        if cookies:
-            print(f"xhs-prefetch: harvested anonymous session cookies ({len(cookies)} bytes)")
-        return cookies
-    except Exception as exc:  # noqa: BLE001 - cookies are a bonus, not a requirement
-        print(f"xhs-prefetch: cookie harvest skipped ({exc})", file=sys.stderr)
-        return ""
-
-
-def pick_best_url(urls: list[str]) -> str | None:
-    """originVideoKey links (sns-video-bd) are the original-quality stream."""
-    origin = [u for u in urls if "sns-video-bd" in u]
-    if origin:
-        return origin[0]
-    return urls[0] if urls else None
-
-
-def download_direct(url: str, dest: Path) -> bool:
-    from curl_cffi.requests import stream
-
-    print(f"xhs-prefetch: direct download {url.split('?')[0][:110]}")
-    try:
-        with stream("GET", url, impersonate="chrome146", timeout=60) as response:
-            response.raise_for_status()
-            with open(dest, "wb") as handle:
-                for chunk in response.iter_content(1 << 20):
-                    handle.write(chunk)
-    except Exception as exc:  # noqa: BLE001 - fall back to toolkit download
-        print(f"xhs-prefetch: direct download failed ({exc})", file=sys.stderr)
-        dest.unlink(missing_ok=True)
-        return False
-    return dest.exists() and dest.stat().st_size > 50_000
-
-
 async def prefetch(url: str, dest: Path, repo: Path, cookie: str) -> int:
     sys.path.insert(0, str(repo))
     from source import XHS  # noqa: E402  (XHS-Downloader's public API)
 
     dest.parent.mkdir(parents=True, exist_ok=True)
-    cookie = cookie or harvest_anonymous_cookies()
     with tempfile.TemporaryDirectory(prefix="xhs-prefetch-") as tmp:
-        kwargs = dict(
+        async with XHS(
             work_path=tmp,
             folder_name="dl",
             impersonate="chrome146",
             cookie=cookie,
             timeout=25,
             max_retry=3,
-            avg_delay=1.5,
+            avg_delay=2.0,
             record_data=False,
             download_record=False,
             image_download=False,
@@ -114,58 +62,27 @@ async def prefetch(url: str, dest: Path, repo: Path, cookie: str) -> int:
             folder_mode=False,
             write_mtime=False,
             note_format="",
-        )
-        async with XHS(**kwargs) as xhs:
-            # 1) metadata only - fast
-            result = await xhs.extract(url, download=False)
+        ) as xhs:
+            info = await xhs.extract(url, download=True)
 
-        items = result if isinstance(result, list) else [result]
-        item = next((d for d in items if isinstance(d, dict) and d), {})
-        if not item:
+        if not info:
             print("xhs-prefetch: extraction returned no data", file=sys.stderr)
             return 3
 
-        title = str(item.get("作品标题") or item.get("title") or item.get("desc") or "").strip()
-        addrs = item.get("下载地址") or item.get("download") or []
-        if isinstance(addrs, str):
-            addrs = [addrs]
-        urls = [u for u in addrs if isinstance(u, str) and u.startswith("http")]
-
-        # 2) download the best stream URL straight from the CDN
-        best = pick_best_url(urls)
-        if best and download_direct(best, dest):
-            pass
-        else:
-            # 3) last resort: let the toolkit download whatever it can
-            print("xhs-prefetch: falling back to toolkit downloader")
-            async with XHS(**kwargs) as xhs:
-                await xhs.extract(url, download=True)
-            files = sorted(Path(tmp).rglob("*"), key=lambda p: p.stat().st_size, reverse=True)
-            video = next(
-                (
-                    p
-                    for p in files
-                    if p.suffix.lower() in {".mp4", ".mov", ".m4v", ".webm"}
-                    and p.stat().st_size > 50_000
-                ),
-                None,
-            )
-            if video is None:
-                print("xhs-prefetch: no video file was produced", file=sys.stderr)
-                return 4
-            shutil.copy2(video, dest)
-
-        meta = {
-            "title": re.sub(r"\s+", " ", title)[:200],
-            "source": "xhs-downloader",
-            "stream": best or "",
-            "origin_quality": bool(best and "sns-video-bd" in best),
-        }
-        dest.with_suffix(".meta.json").write_text(json.dumps(meta, ensure_ascii=False), encoding="utf-8")
-        print(
-            f"xhs-prefetch: saved {dest} ({dest.stat().st_size / 1e6:.1f} MB) "
-            f"origin_quality={meta['origin_quality']} title={title[:80]!r}"
+        title = str(info.get("title") or info.get("desc") or "").strip()
+        files = sorted(Path(tmp).rglob("*"), key=lambda p: p.stat().st_size, reverse=True)
+        video = next(
+            (p for p in files if p.suffix.lower() in {".mp4", ".mov", ".m4v", ".webm"} and p.stat().st_size > 50_000),
+            None,
         )
+        if video is None:
+            print("xhs-prefetch: no video file was produced", file=sys.stderr)
+            return 4
+
+        shutil.copy2(video, dest)
+        meta = {"title": re.sub(r"\s+", " ", title)[:200], "source": "xhs-downloader"}
+        dest.with_suffix(".meta.json").write_text(json.dumps(meta, ensure_ascii=False), encoding="utf-8")
+        print(f"xhs-prefetch: saved {dest} ({dest.stat().st_size / 1e6:.1f} MB) title={title[:80]!r}")
         return 0
 
 
