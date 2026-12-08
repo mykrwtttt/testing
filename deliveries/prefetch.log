@@ -7,29 +7,4 @@ xhs-prefetch: harvested anonymous session cookies (48 bytes)
 开始处理作品：6a110560000000000803d4bc
 作品处理完成：6a110560000000000803d4bc
 共处理 1 个作品，成功 0 个，失败 0 个，跳过 0 个
-Traceback (most recent call last):
-  File "/home/runner/work/testing/testing/tools/xhs_prefetch.py", line 184, in <module>
-    sys.exit(main())
-             ^^^^^^
-  File "/home/runner/work/testing/testing/tools/xhs_prefetch.py", line 180, in main
-    return asyncio.run(prefetch(url, dest, repo, cookie))
-           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-  File "/usr/lib/python3.12/asyncio/runners.py", line 194, in run
-    return runner.run(main)
-           ^^^^^^^^^^^^^^^^
-  File "/usr/lib/python3.12/asyncio/runners.py", line 118, in run
-    return self._loop.run_until_complete(task)
-           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-  File "/usr/lib/python3.12/asyncio/base_events.py", line 687, in run_until_complete
-    return future.result()
-           ^^^^^^^^^^^^^^^
-  File "/home/runner/work/testing/testing/tools/xhs_prefetch.py", line 136, in prefetch
-    if best and download_direct(best, dest):
-                ^^^^^^^^^^^^^^^^^^^^^^^^^^^
-  File "/home/runner/work/testing/testing/tools/xhs_prefetch.py", line 76, in download_direct
-    from curl_cffi.requests import stream
-ImportError: cannot import name 'stream' from 'curl_cffi.requests' (/tmp/xhsenv/lib/python3.12/site-packages/curl_cffi/requests/__init__.py). Did you mean: 'streams'?
-total 8
-drwxr-xr-x 2 runner runner 4096 Dec  8 17:59 .
-drwxr-xr-x 4 runner runner 4096 Dec  8 17:59 ..
-::error title=Prefetch (XHS-Downloader) failed::exit 1 - see work/output/prefetch.log in the delivery
+xhs-prefetch: direct download https://sns-video-bd.xhscdn.com/spectrum/1040g0jg320fsm0da6k005nla9osg80noem3pps8
