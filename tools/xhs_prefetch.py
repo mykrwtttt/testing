@@ -26,6 +26,7 @@ import re
 import shutil
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 
@@ -72,22 +73,48 @@ def pick_best_url(urls: list[str]) -> str | None:
     return urls[0] if urls else None
 
 
-def download_direct(url: str, dest: Path) -> bool:
+def download_direct(url: str, dest: Path, cookie: str = "", deadline_s: int = 240) -> bool:
     print(f"xhs-prefetch: direct download {url.split('?')[0][:110]}")
+    headers = {
+        "User-Agent": UA,
+        "Referer": "https://www.xiaohongshu.com/",
+        "Accept": "*/*",
+        "Accept-Encoding": "identity",
+    }
+    if cookie:
+        headers["Cookie"] = cookie
+    started = time.monotonic()
+    last_log = started
+    total = 0
     try:
         from curl_cffi.requests import Session
 
-        with Session(impersonate="chrome146", timeout=(15, 300)) as session:
-            with session.stream("GET", url) as response:
+        # short per-read timeout: a stalled transfer trips it fast
+        with Session(impersonate="chrome146", timeout=(10, 20)) as session:
+            with session.stream("GET", url, headers=headers) as response:
                 response.raise_for_status()
                 with open(dest, "wb") as handle:
-                    for chunk in response.iter_content(1 << 20):
+                    for chunk in response.iter_content(1 << 18):
                         handle.write(chunk)
-    except Exception as exc:  # noqa: BLE001 - fall back to toolkit download
+                        total += len(chunk)
+                        now = time.monotonic()
+                        if now - last_log >= 10:
+                            rate = total / max(now - started, 1e-6) / 1e6
+                            print(
+                                f"xhs-prefetch: {total / 1e6:.1f} MB "
+                                f"at {rate:.2f} MB/s"
+                            )
+                            last_log = now
+                        if now - started > deadline_s:
+                            raise TimeoutError(f"deadline {deadline_s}s exceeded")
+    except Exception as exc:  # noqa: BLE001 - fall back to next URL
         print(f"xhs-prefetch: direct download failed ({exc})", file=sys.stderr)
         dest.unlink(missing_ok=True)
         return False
-    return dest.exists() and dest.stat().st_size > 50_000
+    size = dest.stat().st_size if dest.exists() else 0
+    print(f"xhs-prefetch: downloaded {size / 1e6:.1f} MB in "
+          f"{time.monotonic() - started:.0f}s")
+    return size > 50_000
 
 
 async def prefetch(url: str, dest: Path, repo: Path, cookie: str) -> int:
@@ -132,11 +159,15 @@ async def prefetch(url: str, dest: Path, repo: Path, cookie: str) -> int:
             addrs = [addrs]
         urls = [u for u in addrs if isinstance(u, str) and u.startswith("http")]
 
-        # 2) download the best stream URL straight from the CDN
-        best = pick_best_url(urls)
-        if best and download_direct(best, dest):
-            pass
-        else:
+        # 2) direct CDN download: origin-quality (sns-video-bd) first, then
+        #    the remaining streams; every attempt has a hard deadline
+        candidates = sorted(urls, key=lambda u: ("sns-video-bd" not in u, u))
+        downloaded = ""
+        for cand in candidates:
+            if download_direct(cand, dest, cookie=cookie, deadline_s=240):
+                downloaded = cand
+                break
+        if not downloaded:
             # 3) last resort: let the toolkit download whatever it can
             print("xhs-prefetch: falling back to toolkit downloader")
             async with XHS(**kwargs) as xhs:
@@ -159,8 +190,8 @@ async def prefetch(url: str, dest: Path, repo: Path, cookie: str) -> int:
         meta = {
             "title": re.sub(r"\s+", " ", title)[:200],
             "source": "xhs-downloader",
-            "stream": best or "",
-            "origin_quality": bool(best and "sns-video-bd" in best),
+            "stream": downloaded or "",
+            "origin_quality": bool(downloaded and "sns-video-bd" in downloaded),
         }
         dest.with_suffix(".meta.json").write_text(json.dumps(meta, ensure_ascii=False), encoding="utf-8")
         print(
