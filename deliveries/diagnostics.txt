@@ -1,7 +1,12 @@
-run: https://github.com/mykrwtttt/testing/actions/runs/48118899676
-commit: c8c8561e1448da10982fafdc917f510ca810de29
-date: 2026-12-08T17:53:15Z
+run: https://github.com/mykrwtttt/testing/actions/runs/48123607224
+commit: 41c27720f99f5683465a5f8c7847bfae34792187
+date: 2026-12-08T17:55:12Z
 --- results ---
-(none)
+total 8
+drwxr-xr-x  2 runner runner 4096 Dec  8 17:54 .
+drwxr-xr-x 12 runner runner 4096 Dec  8 17:54 ..
 --- work/output ---
-(none)
+total 12
+drwxr-xr-x 2 runner runner 4096 Dec  8 17:55 .
+drwxr-xr-x 6 runner runner 4096 Dec  8 17:55 ..
+-rw-r--r-- 1 runner runner 2086 Dec  8 17:55 error.log
