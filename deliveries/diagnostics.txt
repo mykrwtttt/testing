@@ -1,23 +1,7 @@
-run: https://github.com/mykrwtttt/testing/actions/runs/48100092760
-commit: d84f8bcd42019e0be39d134f9b831430b79b7e63
-date: 2026-12-08T16:00:44Z
+run: https://github.com/mykrwtttt/testing/actions/runs/48101837108
+commit: 3af459da9518041ac091b94128b6dcb31bca88a6
+date: 2026-12-08T16:51:29Z
 --- results ---
-total 564
-drwxr-xr-x  2 runner runner   4096 Dec  8 16:00 .
-drwxr-xr-x 12 runner runner   4096 Dec  8 16:00 ..
--rw-r--r--  1 runner runner   1029 Dec  8 16:00 demo-en.en.ass
--rw-r--r--  1 runner runner    172 Dec  8 16:00 demo-en.en.srt
--rw-r--r--  1 runner runner 550696 Dec  8 16:00 demo-en.mp4
--rw-r--r--  1 runner runner   1381 Dec  8 16:00 demo-en.transcript.json
--rw-r--r--  1 runner runner   1924 Dec  8 16:00 metadata.json
+(none)
 --- work/output ---
-total 568
-drwxr-xr-x 2 runner runner   4096 Dec  8 16:00 .
-drwxr-xr-x 8 runner runner   4096 Dec  8 16:00 ..
--rw-r--r-- 1 runner runner      0 Dec  8 16:00 decode-errors.txt
--rw-r--r-- 1 runner runner   1029 Dec  8 16:00 english.ass
--rw-r--r-- 1 runner runner    172 Dec  8 16:00 english.srt
--rw-r--r-- 1 runner runner   1053 Dec  8 16:00 quality-report.md
--rw-r--r-- 1 runner runner   1951 Dec  8 16:00 run.json
--rw-r--r-- 1 runner runner    187 Dec  8 16:00 timeline.md
--rw-r--r-- 1 runner runner 550696 Dec  8 16:00 translated.mp4
+(none)
