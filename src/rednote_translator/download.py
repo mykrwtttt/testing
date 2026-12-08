@@ -380,6 +380,15 @@ def _scrape_note(url: str, workdir: Path) -> tuple[str, str]:
         ]
     video_urls = [u for u in dict.fromkeys(u for u in video_urls if u)]
     if not video_urls:
+        if "Please refresh and try again" in flat or "__INITIAL_STATE__" not in flat:
+            raise PipelineError(
+                "RedNote served the note page without any media stream - the "
+                "player is login-gated from this network (datacenter IPs are "
+                "anti-bot limited). Export a cookies.txt from a browser logged "
+                "into RedNote and add it as the repository secret "
+                "XHS_COOKIES_B64 (or pass cookies_b64 to the workflow), then "
+                "re-run."
+            )
         raise PipelineError(
             "Could not find a video stream on the note page. The note may be "
             "image-only, private, or geo-blocked."
