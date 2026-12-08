@@ -1,15 +1,17 @@
-run: https://github.com/mykrwtttt/testing/actions/runs/48125563905
-commit: 9ed94c92c1294bd3004abe430e20bf70d8e2c79c
-date: 2026-12-08T18:16:13Z
+run: https://github.com/mykrwtttt/testing/actions/runs/48128363588
+commit: 2b7d668a360467559eebd5d02029f8d7f88bbde3
+date: 2026-12-08T18:19:41Z
 --- results ---
-(none)
+total 8
+drwxr-xr-x  2 runner runner 4096 Dec  8 18:19 .
+drwxr-xr-x 12 runner runner 4096 Dec  8 18:19 ..
 --- work/output ---
-total 12
-drwxr-xr-x 2 runner runner 4096 Dec  8 18:04 .
-drwxr-xr-x 4 runner runner 4096 Dec  8 18:04 ..
--rw-r--r-- 1 runner runner  455 Dec  8 18:05 prefetch.log
+total 16
+drwxr-xr-x 2 runner runner 4096 Dec  8 18:19 .
+drwxr-xr-x 6 runner runner 4096 Dec  8 18:19 ..
+-rw-r--r-- 1 runner runner 2086 Dec  8 18:19 error.log
+-rw-r--r-- 1 runner runner 1839 Dec  8 18:19 prefetch.log
 --- work/video ---
-total 5331980
-drwxr-xr-x 2 runner runner       4096 Dec  8 18:05 .
-drwxr-xr-x 4 runner runner       4096 Dec  8 18:04 ..
--rw-r--r-- 1 runner runner 5459934472 Dec  8 18:16 source.mp4
+total 8
+drwxr-xr-x 2 runner runner 4096 Dec  8 18:19 .
+drwxr-xr-x 6 runner runner 4096 Dec  8 18:19 ..
