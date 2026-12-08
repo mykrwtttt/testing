@@ -10,7 +10,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from .captions import Cue
-from .utils import LOG, MediaInfo, PipelineError, run
+from .utils import LOG, MediaInfo, PipelineError, run, to_ms
 
 CAPTION_COLOUR = "&H00FFFFFF"
 OUTLINE_COLOUR = "&H00141414"
@@ -21,17 +21,23 @@ SHADOW_COLOUR = "&H96000000"
 # Subtitle files
 # ---------------------------------------------------------------------------
 def _ass_time(seconds: float) -> str:
-    seconds = max(0.0, seconds)
-    hours, rest = divmod(seconds, 3600)
+    # Round to whole centiseconds (ASS format limit) with correct carry, so
+    # 59.999s becomes 1:00:00.00 and never 0:00:60.00.
+    total_cs = int(math.floor(max(0.0, float(seconds)) * 100.0 + 0.5))
+    cs = total_cs % 100
+    total_s = total_cs // 100
+    hours, rest = divmod(total_s, 3600)
     minutes, secs = divmod(rest, 60)
-    return f"{int(hours)}:{int(minutes):02d}:{secs:05.2f}"
+    return f"{int(hours)}:{int(minutes):02d}:{int(secs):02d}.{cs:02d}"
 
 
 def _srt_time(seconds: float) -> str:
-    seconds = max(0.0, seconds)
-    hours, rest = divmod(seconds, 3600)
+    # Round to whole milliseconds (SRT format) with correct carry.
+    total_ms = to_ms(seconds)
+    millis = total_ms % 1000
+    total_s = total_ms // 1000
+    hours, rest = divmod(total_s, 3600)
     minutes, secs = divmod(rest, 60)
-    millis = int(round((secs - int(secs)) * 1000))
     return f"{int(hours):02d}:{int(minutes):02d}:{int(secs):02d},{millis:03d}"
 
 

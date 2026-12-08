@@ -92,7 +92,7 @@ concurrency:
   cancel-in-progress: false
 
 permissions:
-  contents: read
+  contents: write
 
 env:
   PYTHONUNBUFFERED: "1"
@@ -126,17 +126,22 @@ jobs:
       # ---------------------------------------------------------------- tools
       - name: Install system tools (FFmpeg, Tesseract + Japanese model, fonts)
         run: |
-          sudo apt-get update -qq
-          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+          # Time-boxed, best effort: if the apt mirrors are slow or down the
+          # pipeline still runs (pip FFmpeg via imageio-ffmpeg + RapidOCR).
+          sudo apt-get update -qq \
+            -o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20 \
+            -o Acquire::Retries=2 || echo "::warning::apt update failed - continuing"
+          timeout 420 sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
             ffmpeg \
             tesseract-ocr tesseract-ocr-jpn tesseract-ocr-eng \
             fonts-dejavu-core fontconfig \
             libegl1 libgl1 \
-            git curl ca-certificates
+            git curl ca-certificates \
+            || echo "::warning::system tools install failed - using bundled FFmpeg + RapidOCR"
           echo "--- versions ---"
-          ffmpeg -version | head -1
-          tesseract --version | head -1
-          tesseract --list-langs
+          ffmpeg -version | head -1 || true
+          tesseract --version | head -1 || true
+          tesseract --list-langs || true
           ffmpeg -hide_banner -filters 2>/dev/null | grep -E " (ass|gblur|sidechaincompress|amix) " || true
 
       - name: Install Python
@@ -191,10 +196,73 @@ jobs:
           mkdir -p models
           python -m rednote_translator models --dir models
 
+      # ------------------------------------------------- browser-grade prefetch
+      # RedNote only serves video streams to requests that look like real
+      # browsers.  XHS-Downloader impersonates Chrome at the TLS layer and can
+      # extract the stream without cookies (low resolution).  If it succeeds,
+      # the pipeline uses the file and skips its own downloader.
+      - name: Prefetch video (XHS-Downloader)
+        if: ${{ !inputs.demo && inputs.video_url != '' }}
+        continue-on-error: true
+        timeout-minutes: 30
+        env:
+          VIDEO_URL: ${{ inputs.video_url }}
+          COOKIE_B64: ${{ inputs.cookies_b64 || secrets.XHS_COOKIES_B64 }}
+        run: |
+          set -e
+          mkdir -p work/video work/output
+          exec > >(tee -a work/output/prefetch.log) 2>&1
+          if [ -s work/video/source.mp4 ]; then
+            echo "work/video/source.mp4 already present (work cache) - skipping prefetch"
+            exit 0
+          fi
+          echo "--- toolchain ---"
+          command -v uv && uv --version || echo "no uv"
+          /usr/bin/python3 --version || true
+          git clone -q --depth 1 https://github.com/JoeanAmier/XHS-Downloader /tmp/xhsdl
+          PY=""
+          if command -v uv >/dev/null 2>&1; then
+            uv venv /tmp/xhsenv --python 3.12 -q && \
+              uv pip install -q --python /tmp/xhsenv/bin/python -r /tmp/xhsdl/requirements.txt && \
+              PY=/tmp/xhsenv/bin/python
+          fi
+          if [ -z "$PY" ]; then
+            /usr/bin/python3 -m venv /tmp/xhsenv 2>/dev/null || python3 -m venv /tmp/xhsenv 2>/dev/null || true
+            if [ -x /tmp/xhsenv/bin/python ]; then
+              /tmp/xhsenv/bin/pip install -q --upgrade pip
+              /tmp/xhsenv/bin/pip install -q -r /tmp/xhsdl/requirements.txt
+              PY=/tmp/xhsenv/bin/python
+            fi
+          fi
+          if [ -z "$PY" ]; then
+            # last resort: use the workflow interpreter with a --target install
+            pip install -q --target /tmp/xhsdeps -r /tmp/xhsdl/requirements.txt
+            export PYTHONPATH="/tmp/xhsdeps:/tmp/xhsdl"
+            PY=python
+          fi
+          COOKIE_ARG=""
+          if [ -n "$COOKIE_B64" ]; then
+            echo "$COOKIE_B64" | base64 -d > /tmp/xhs_cookies.txt || true
+            [ -s /tmp/xhs_cookies.txt ] && COOKIE_ARG="@/tmp/xhs_cookies.txt"
+            echo "cookies provided: ${#COOKIE_B64} bytes b64"
+          else
+            echo "no cookies configured - using anonymous session"
+          fi
+          set +e
+          $PY tools/xhs_prefetch.py "$VIDEO_URL" work/video/source.mp4 /tmp/xhsdl $COOKIE_ARG
+          rc=$?
+          set -e
+          ls -la work/video/ || true
+          if [ $rc -ne 0 ]; then
+            echo "::error title=Prefetch (XHS-Downloader) failed::exit $rc - see work/output/prefetch.log in the delivery"
+            exit $rc
+          fi
+
       # ----------------------------------------------------------------- the work
       - name: Translate the video
         env:
           INPUT_VIDEO_URL: ${{ inputs.video_url }}
+          INPUT_VIDEO_FILE: work/video/source.mp4
           INPUT_DEMO_VIDEO: ${{ inputs.demo }}
           INPUT_OCR_BACKEND: ${{ inputs.ocr_backend }}
           INPUT_WHISPER_SIZE: ${{ inputs.whisper_size }}
@@ -257,10 +325,57 @@ jobs:
             work/output/quality-report.md
             work/output/run.json
             work/output/timeline.md
+            work/output/voiceover_sync.json
             work/output/error.log
             work/translation_cache.json
           if-no-files-found: warn
           retention-days: 14
+
+      # ------------------------------------------------- git-based delivery
+      # Rendered results are also committed to `deliveries/` on the branch the
+      # run was dispatched on, so callers that cannot download Actions
+      # artifacts (e.g. an API-only client) can fetch them over git/API.
+      - name: Deliver results via git
+        if: always() && github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -e
+          git config user.name "rednote-delivery"
+          git config user.email "actions@users.noreply.github.com"
+          mkdir -p deliveries
+          rm -f deliveries/latest.* deliveries/diagnostics.txt
+          copy_one() { [ -e "$1" ] && cp "$1" "deliveries/$2" || true; }
+          copy_one "$(find results -maxdepth 1 -name '*.mp4' | head -1)" latest.mp4
+          copy_one "$(find results -maxdepth 1 -name '*.en.srt' | head -1)" latest.en.srt
+          copy_one "$(find results -maxdepth 1 -name '*.en.ass' | head -1)" latest.en.ass
+          copy_one "$(find results -maxdepth 1 -name '*.sync.json' | head -1)" latest.sync.json
+          copy_one "$(find results -maxdepth 1 -name '*.transcript.json' | head -1)" latest.transcript.json
+          copy_one results/metadata.json latest.metadata.json
+          copy_one work/output/quality-report.md quality-report.md
+          copy_one work/output/run.json run.json
+          copy_one work/output/voiceover_sync.json voiceover_sync.json
+          copy_one work/output/timeline.md timeline.md
+          copy_one work/output/error.log error.log
+          copy_one work/output/prefetch.log prefetch.log
+          {
+            echo "run: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+            echo "commit: $GITHUB_SHA"
+            echo "date: $(date -u +%FT%TZ)"
+            echo "--- results ---";  ls -la results 2>/dev/null || echo "(none)"
+            echo "--- work/output ---"; ls -la work/output 2>/dev/null || echo "(none)"
+            echo "--- work/video ---"; ls -la work/video 2>/dev/null || echo "(none)"
+          } > deliveries/diagnostics.txt
+          git fetch origin "$GITHUB_REF_NAME"
+          git reset --soft "origin/$GITHUB_REF_NAME"
+          git add -f deliveries
+          if git diff --cached --quiet; then
+            echo "Nothing new to deliver"
+          else
+            git commit -m "deliver: run $GITHUB_RUN_ID [skip ci]"
+            git push origin "HEAD:${GITHUB_REF_NAME}"
+            echo "Delivered to ${GITHUB_REF_NAME}:deliveries/"
+          fi
 
       - name: Show quality report in the summary
         if: always()
@@ -280,20 +395,22 @@ jobs:
       - name: Annotate the failure
         if: failure()
         run: |
-          # Surface the tail of the traceback as a check annotation so the
-          # failure is readable from the API/UI without downloading logs.
+          # Surface the failure reason as check annotations.  GitHub shows at
+          # most ~10 annotations per step, so bundle the message tail (which
+          # carries the real reason) into one annotation and the location into
+          # another instead of one annotation per line.
           if [ -f work/output/error.log ]; then
             python - <<'PY'
           import pathlib
 
           text = pathlib.Path("work/output/error.log").read_text(encoding="utf-8", errors="replace")
-          lines = text.strip().splitlines()
-          # The exception message is the tail; keep it intact so the real reason
-          # (which host refused, HTTP status) is visible.
-          text = lines[-30:]
-          for line in text:
-              payload = line.replace("%", "%25").replace("\r", "").replace("\n", "%0A")
-              print(f"::error title=Pipeline failure::{payload[:900]}")
+          lines = [ln for ln in text.strip().splitlines() if ln.strip()]
+          message_tail = " | ".join(lines[-12:])[-850:]
+          location = " | ".join(ln.strip() for ln in lines if ln.strip().startswith("File "))[:850]
+          esc = lambda s: s.replace("%", "%25").replace("\r", "").replace("\n", "%0A")
+          if location:
+              print(f"::error title=Pipeline failure (location)::{esc(location)}")
+          print(f"::error title=Pipeline failure (reason)::{esc(message_tail)}")
           PY
           fi
 

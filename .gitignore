@@ -3,6 +3,8 @@ work/
 work_*/
 results/
 results_*/
+results-local/
+deliveries/
 models/
 assets/demo/_frames/
 assets/demo/_demo_audio.wav

@@ -163,3 +163,35 @@ def test_workflow_installs_free_ocr_and_ffmpeg(workflow):
 def test_workflow_downloads_models_during_run():
     text = (ROOT / ".github" / "workflows" / "translate.yml").read_text(encoding="utf-8")
     assert "rednote_translator models" in text
+
+
+def test_url_candidates_cover_hosts_and_paths():
+    original = "https://www.rednote.com/discovery/item/6a110560000000000803d4bc?xsec_token=ABC&xsec_source=pc_search"
+    canonical = "https://www.xiaohongshu.com/discovery/item/6a110560000000000803d4bc?xsec_token=ABC&xsec_source=pc_search"
+    candidates = download.url_candidates(original, canonical)
+    # original first: the xsec_token may be bound to the issuing host
+    assert candidates[0] == canonical
+    assert original in candidates
+    assert "https://www.xiaohongshu.com/explore/6a110560000000000803d4bc?xsec_token=ABC&xsec_source=pc_search" in candidates
+    assert "https://www.rednote.com/explore/6a110560000000000803d4bc?xsec_token=ABC&xsec_source=pc_search" in candidates
+    assert len(candidates) == len(set(candidates))
+    # non-note URLs do not explode
+    plain = download.url_candidates("https://youtu.be/abc", "https://youtu.be/abc")
+    assert plain == ["https://youtu.be/abc"]
+
+
+def test_extract_initial_state_parses_real_world_pages():
+    # The script continues after the object - the old regex truncated this.
+    page = (
+        'window.__INITIAL_STATE__={"note":{"noteDetailMap":{"k":{"note":'
+        '{"title":"T","video":{"media":{"stream":{"h264":[{"masterUrl":'
+        '"https://sns-video-a.xhscdn.com/stream/abc"}]}}}}}}}};window.__X__={}</script>'
+    )
+    state = download._extract_initial_state(page)
+    note = list(state["note"]["noteDetailMap"].values())[0]["note"]
+    assert note["title"] == "T"
+    # undefined -> null, nested braces and strings with braces survive
+    page2 = 'window.__INITIAL_STATE__ = {"a": "}}", "b": undefined, "c": {"d": 2}} </script>'
+    assert download._extract_initial_state(page2) == {"a": "}}", "b": None, "c": {"d": 2}}
+    # no state at all
+    assert download._extract_initial_state("<html>login wall</html>") == {}

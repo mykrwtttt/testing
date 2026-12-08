@@ -63,6 +63,16 @@ DEFAULTS = {
     "FORCE_OCR": "0",
 }
 
+# The synthetic demo clip plays tone bursts at these windows instead of real
+# speech, so Whisper (correctly) finds nothing.  The demo falls back to this
+# canned transcript so translation, TTS and the millisecond-exact voice-over
+# placement are still exercised end to end.
+DEMO_TRANSCRIPT = [
+    (1.0, 4.3, "今日はカフェに行きました"),
+    (6.0, 8.2, "ケーキがすごく美味しい"),
+    (8.2, 10.5, "また来たいと思います！"),
+]
+
 
 @dataclass
 class Settings:
@@ -164,6 +174,7 @@ class Pipeline:
 
         # 1) Download ----------------------------------------------------
         started = self.step("Download source video")
+        preset = os.environ.get("INPUT_VIDEO_FILE") or os.environ.get("VIDEO_FILE") or ""
         if settings.demo:
             source_path = Path(settings.demo_path or "assets/demo/sample.mp4")
             if not source_path.exists():
@@ -171,6 +182,17 @@ class Pipeline:
                     "Demo mode was requested but assets/demo/sample.mp4 is missing"
                 )
             title, duration, webpage, video_path = "demo", 0.0, "local", source_path
+        elif preset and Path(preset).exists():
+            LOG.info("Using pre-fetched source video: %s", preset)
+            video_path = Path(preset)
+            meta_file = video_path.with_suffix(".meta.json")
+            title = video_path.stem
+            if meta_file.exists():
+                try:
+                    title = json.loads(meta_file.read_text(encoding="utf-8")).get("title") or title
+                except (OSError, json.JSONDecodeError):
+                    pass
+            title, duration, webpage = title or "rednote-video", 0.0, settings.url or "local"
         else:
             if not settings.url:
                 raise PipelineError("INPUT_VIDEO_URL is empty - paste a RedNote video URL")
@@ -237,6 +259,18 @@ class Pipeline:
             info=info,
             compute_type=settings.whisper_compute,
         )
+        if settings.demo and not transcript.segments:
+            from .transcribe import SpeechSegment
+
+            LOG.info(
+                "Demo clip: ASR found no words in the synthetic tone track - "
+                "using the canned demo transcript so the voice-over path runs"
+            )
+            transcript.segments = [
+                SpeechSegment(start=a, end=b, text=t) for a, b, t in DEMO_TRANSCRIPT
+            ]
+            transcript.speech_windows = [(a, b) for a, b, _ in DEMO_TRANSCRIPT]
+            transcript.stats["demo_fallback"] = True
         self.meta["asr"] = transcript.stats
         self.meta["steps"][-1]["seconds"] = round(time.time() - started, 1)
 
@@ -253,6 +287,7 @@ class Pipeline:
         started = self.step("Synthesise English voice-over (Piper)")
         voice_path: Path | None = None
         clips = []
+        sync_rows: list[dict] = []
         try:
             engine = PiperEngine(models["tts_model"], models["tts_config"])
             items = [
@@ -269,6 +304,26 @@ class Pipeline:
             LOG.error("Voice-over failed: %s", str(exc)[:300])
             self.report.add("voiceover", False, f"Voice-over failed: {str(exc)[:160]}")
         check_lip_sync(transcript.segments, clips, self.report)
+        for index, clip in enumerate(clips):
+            source = int(getattr(clip, "source_start_ms", -1))
+            placed = int(getattr(clip, "placed_start_ms", source))
+            sync_rows.append(
+                {
+                    "index": index,
+                    "text": clip.text[:120],
+                    "source_start_ms": source,
+                    "placed_start_ms": placed,
+                    "delta_ms": placed - source,
+                    "duration_ms": int(round(clip.duration * 1000)),
+                    "trimmed_ms": int(getattr(clip, "trimmed_ms", 0)),
+                }
+            )
+        if sync_rows:
+            self.meta["voiceover_sync"] = {
+                "lines": len(sync_rows),
+                "worst_delta_ms": max(abs(r["delta_ms"]) for r in sync_rows),
+                "trimmed_lines": sum(1 for r in sync_rows if r["trimmed_ms"]),
+            }
         self.meta["steps"][-1]["seconds"] = round(time.time() - started, 1)
 
         # 7) English captions --------------------------------------------
@@ -284,6 +339,9 @@ class Pipeline:
         out_dir = self.work / "output"
         ass_path = write_ass(cues, style, info, out_dir / "english.ass")
         srt_path = write_srt(cues, out_dir / "english.srt")
+        sync_path = out_dir / "voiceover_sync.json"
+        if sync_rows:
+            write_json(sync_path, sync_rows)
         self.meta["captions"] = {
             "cues": len(cues),
             "font_size": style.font_size,
@@ -358,6 +416,9 @@ class Pipeline:
                 "captions": [event.as_dict() for event in events],
             },
         )
+        sync_src = self.work / "output" / "voiceover_sync.json"
+        if sync_src.exists():
+            shutil.copy2(sync_src, target_dir / f"{base}.sync.json")
         # Machines (and people) reading the job summary get the metadata too.
         write_json(target_dir / "metadata.json", self.meta)
         summary_path = Path(os.environ.get("GITHUB_STEP_SUMMARY", ""))

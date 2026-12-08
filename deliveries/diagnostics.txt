@@ -1,0 +1,17 @@
+run: https://github.com/mykrwtttt/testing/actions/runs/48129249981
+commit: 68e66230f4b28a0cfea25059a6e00c6ce28f9cfb
+date: 2026-12-08T18:31:40Z
+--- results ---
+total 8
+drwxr-xr-x  2 runner runner 4096 Dec  8 18:31 .
+drwxr-xr-x 12 runner runner 4096 Dec  8 18:31 ..
+--- work/output ---
+total 16
+drwxr-xr-x 2 runner runner 4096 Dec  8 18:31 .
+drwxr-xr-x 6 runner runner 4096 Dec  8 18:31 ..
+-rw-r--r-- 1 runner runner 2086 Dec  8 18:31 error.log
+-rw-r--r-- 1 runner runner 1487 Dec  8 18:27 prefetch.log
+--- work/video ---
+total 8
+drwxr-xr-x 2 runner runner 4096 Dec  8 18:27 .
+drwxr-xr-x 6 runner runner 4096 Dec  8 18:31 ..

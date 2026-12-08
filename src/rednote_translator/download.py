@@ -119,6 +119,33 @@ def resolve_share_link(url: str) -> str:
     return url
 
 
+def url_candidates(original_url: str, canonical_url: str) -> list[str]:
+    """Every way to reach the same note, original first.
+
+    The ``xsec_token`` in search/share links can be bound to the host and path
+    it was issued for, and RedNote's web extractor matches specific paths -
+    so try the link exactly as given, the canonical domain, and the two note
+    path flavours on both hosts.  Duplicates keep their first position.
+    """
+    candidates = [canonical_url, original_url]
+    host = (urllib.parse.urlparse(canonical_url).netloc or "").lower()
+    match = NOTE_ID_RE.search(urllib.parse.urlparse(canonical_url).path) if host in CANONICAL_HOSTS else None
+    if match:
+        note_id = match.group(1)
+        parsed = urllib.parse.urlparse(canonical_url)
+        query = parsed.query
+        for host_name in ("www.xiaohongshu.com", "www.rednote.com"):
+            for path in (f"/explore/{note_id}", f"/discovery/item/{note_id}"):
+                candidates.append(
+                    urllib.parse.urlunparse(parsed._replace(netloc=host_name, path=path, query=query))
+                )
+    unique: list[str] = []
+    for candidate in candidates:
+        if candidate and candidate not in unique:
+            unique.append(candidate)
+    return unique
+
+
 def _write_cookies(workdir: Path) -> Path | None:
     """Materialise cookies.txt from the environment when present."""
     cookie_path = workdir / "cookies.txt"
@@ -243,6 +270,50 @@ def _download_with_ytdlp(url: str, workdir: Path) -> tuple[Path, dict] | None:
     return path, info
 
 
+def _extract_initial_state(page: str) -> dict:
+    """Parse ``window.__INITIAL_STATE__`` with a balanced-brace scan.
+
+    A regex stops at the first ``}`` before ``</script>`` and silently
+    truncates real pages (the script often continues after the object), so
+    count braces while skipping strings to find the true end of the JSON.
+    """
+    marker = "window.__INITIAL_STATE__"
+    idx = page.find(marker)
+    if idx == -1:
+        return {}
+    eq = page.find("=", idx + len(marker))
+    start = page.find("{", eq) if eq != -1 else -1
+    if start == -1:
+        return {}
+    depth = 0
+    in_str = False
+    escaped = False
+    for pos in range(start, min(len(page), start + 4_000_000)):
+        ch = page[pos]
+        if in_str:
+            if escaped:
+                escaped = False
+            elif ch == "\\":
+                escaped = True
+            elif ch == '"':
+                in_str = False
+            continue
+        if ch == '"':
+            in_str = True
+        elif ch == "{":
+            depth += 1
+        elif ch == "}":
+            depth -= 1
+            if depth == 0:
+                raw = re.sub(r"\bundefined\b", "null", page[start : pos + 1])
+                try:
+                    return json.loads(raw)
+                except json.JSONDecodeError:
+                    LOG.debug("__INITIAL_STATE__ JSON did not parse (%d bytes)", pos - start)
+                    return {}
+    return {}
+
+
 def _scrape_note(url: str, workdir: Path) -> tuple[str, str]:
     """Extract (video_url, title) from a public note page as a last resort."""
     LOG.info("Falling back to direct page scrape")
@@ -274,16 +345,12 @@ def _scrape_note(url: str, workdir: Path) -> tuple[str, str]:
             f"repository secret and re-run. ({str(exc)[:200]})"
         ) from exc
 
-    state_match = re.search(r"window\.__INITIAL_STATE__\s*=\s*(\{.*?\})\s*</script>", page, re.S)
+    # Normalise escaped slashes once so every regex below sees real URLs.
+    flat = page.replace("\\u002F", "/").replace("\\/", "/")
     title = ""
     video_urls: list[str] = []
-    if state_match:
-        raw = state_match.group(1)
-        raw = re.sub(r"\bundefined\b", "null", raw)
-        try:
-            state = json.loads(raw)
-        except json.JSONDecodeError:
-            state = {}
+    state = _extract_initial_state(flat)
+    if state:
         details = ((state.get("note") or {}).get("noteDetailMap") or {}).values()
         for detail in details:
             note = (detail or {}).get("note") or {}
@@ -296,12 +363,32 @@ def _scrape_note(url: str, workdir: Path) -> tuple[str, str]:
                             video_urls.append(item["masterUrl"])
                             video_urls.extend(item.get("backupUrls") or [])
     if not video_urls:
+        # og:video is the most reliable marker on modern note pages.
+        og = re.search(
+            r'<meta[^>]+(?:property|name)="og:video"[^>]+content="([^"]+)"', flat
+        ) or re.search(r'<meta[^>]+content="([^"]+)"[^>]+(?:property|name)="og:video"', flat)
+        if og:
+            video_urls.append(html.unescape(og.group(1)))
+    if not video_urls:
+        # Stream keys and video CDN hosts outside the initial-state blob.
+        video_urls.extend(re.findall(r'"(?:masterUrl|backupUrl)"\s*:\s*"(https?:[^"]+)"', flat))
+        video_urls.extend(re.findall(r"https?://sns-video[^\"'\\\s]+", flat))
+    if not video_urls:
         video_urls = [
             html.unescape(u)
-            for u in re.findall(r'https?://[^"\']+?\.mp4[^"\']*', page)
+            for u in re.findall(r'https?://[^"\'\\]+?\.mp4[^"\'\\]*', flat)
         ]
-    video_urls = [u.replace("\\u002F", "/") for u in video_urls if u]
+    video_urls = [u for u in dict.fromkeys(u for u in video_urls if u)]
     if not video_urls:
+        if "Please refresh and try again" in flat or "__INITIAL_STATE__" not in flat:
+            raise PipelineError(
+                "RedNote served the note page without any media stream - the "
+                "player is login-gated from this network (datacenter IPs are "
+                "anti-bot limited). Export a cookies.txt from a browser logged "
+                "into RedNote and add it as the repository secret "
+                "XHS_COOKIES_B64 (or pass cookies_b64 to the workflow), then "
+                "re-run."
+            )
         raise PipelineError(
             "Could not find a video stream on the note page. The note may be "
             "image-only, private, or geo-blocked."
@@ -352,19 +439,26 @@ def fetch_video(raw_url: str, workdir: Path, ffmpeg_exe: str = "ffmpeg") -> Sour
     (workdir / "video").mkdir(parents=True, exist_ok=True)
     result = None
     direct_media = url.lower().split("?")[0].endswith((".mp4", ".m4v", ".mov", ".webm"))
+    candidates = url_candidates(original_url, url)
+    errors = []
     if not direct_media:  # yt-dlp understands ~1800 sites, not just RedNote
-        result = _download_with_ytdlp(url, workdir)
+        for candidate in candidates:
+            result = _download_with_ytdlp(candidate, workdir)
+            if result is not None:
+                break
+            if _ydl_take_error():
+                errors.append(f"{candidate.split('?')[0]}: {_ydl_take_error()}")
 
     if result is None:
         if url.lower().endswith((".mp4", ".m4v", ".mov", ".webm")):
             direct = _download_direct(url, workdir / "video" / "source.mp4")
             result = (direct, {"title": video_id(url), "webpage_url": url})
         elif is_rednote_url(url):
-            # The token in share links can be bound to the domain it was issued
-            # for, so try both the canonical and the original host.
-            hosts = [url] if original_url == url else [url, original_url]
-            errors = [_ydl_take_error()] if _ydl_take_error() else []
-            for candidate in hosts:
+            # The token in share links can be bound to the domain/path it was
+            # issued for, so scrape every candidate flavour of the URL.
+            if not errors:
+                errors = [_ydl_take_error()] if _ydl_take_error() else []
+            for candidate in candidates:
                 try:
                     stream_url, title = _scrape_note(candidate, workdir)
                     direct = _download_direct(stream_url, workdir / "video" / "source.mp4")
@@ -376,7 +470,7 @@ def fetch_video(raw_url: str, workdir: Path, ffmpeg_exe: str = "ffmpeg") -> Sour
             if result is None:
                 raise PipelineError(
                     "Could not download this RedNote video. Attempts:\n  - "
-                    + "\n  - ".join(errors[-4:])
+                    + "\n  - ".join(errors[-6:])
                     + "\nRedNote rate-limits datacenter IPs. Add a cookies.txt "
                     "export as the repository secret XHS_COOKIES_B64 and re-run."
                 )

@@ -105,6 +105,15 @@ class PhrasebookTranslator(Translator):
         "がんばって": "Do your best!",
         "しらない": "I don't know.",
         "わかった": "Got it.",
+        # Demo / everyday sentences (the synthetic self-test clip speaks these).
+        "今日はカフェに行きました": "I went to a cafe today.",
+        "今日はカフェに行きました。": "I went to a cafe today.",
+        "ケーキがすごく美味しい": "The cake is so delicious.",
+        "また来たいと思います": "I'd love to come again!",
+        "また来たいと思います！": "I'd love to come again!",
+        "今日はいい天気ですね": "The weather is nice today, isn't it?",
+        "これおすすめです": "I recommend this.",
+        "とても楽しかったです": "That was so much fun.",
     }
 
     LEXICON = {
@@ -124,6 +133,8 @@ class PhrasebookTranslator(Translator):
         "東京": "Tokyo", "日本": "Japan", "仕事": "work", "学校": "school",
         "天気": "weather", "雨": "rain", "晴れ": "sunny", "寒い": "cold", "暑い": "hot",
         "かわいすぎ": "too cute", "やばすぎ": "insane", "すごすぎ": "amazing",
+        "カフェ": "cafe", "ケーキ": "cake", "また": "again", "来たい": "want to come",
+        "思います": "think", "おすすめ": "recommend", "旅行": "trip", "写真": "photo",
     }
 
     PARTICLES = {
