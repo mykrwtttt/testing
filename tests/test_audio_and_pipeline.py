@@ -163,3 +163,18 @@ def test_workflow_installs_free_ocr_and_ffmpeg(workflow):
 def test_workflow_downloads_models_during_run():
     text = (ROOT / ".github" / "workflows" / "translate.yml").read_text(encoding="utf-8")
     assert "rednote_translator models" in text
+
+
+def test_url_candidates_cover_hosts_and_paths():
+    original = "https://www.rednote.com/discovery/item/6a110560000000000803d4bc?xsec_token=ABC&xsec_source=pc_search"
+    canonical = "https://www.xiaohongshu.com/discovery/item/6a110560000000000803d4bc?xsec_token=ABC&xsec_source=pc_search"
+    candidates = download.url_candidates(original, canonical)
+    # original first: the xsec_token may be bound to the issuing host
+    assert candidates[0] == canonical
+    assert original in candidates
+    assert "https://www.xiaohongshu.com/explore/6a110560000000000803d4bc?xsec_token=ABC&xsec_source=pc_search" in candidates
+    assert "https://www.rednote.com/explore/6a110560000000000803d4bc?xsec_token=ABC&xsec_source=pc_search" in candidates
+    assert len(candidates) == len(set(candidates))
+    # non-note URLs do not explode
+    plain = download.url_candidates("https://youtu.be/abc", "https://youtu.be/abc")
+    assert plain == ["https://youtu.be/abc"]

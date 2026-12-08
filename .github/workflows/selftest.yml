@@ -142,6 +142,7 @@ jobs:
           copy_one "$(find results -maxdepth 1 -name '*.sync.json' | head -1)" selftest.sync.json
           copy_one work/output/quality-report.md quality-report.md
           copy_one work/output/run.json run.json
+          copy_one work/output/error.log error.log
           copy_one work/output/decode-errors.txt decode-errors.txt
           {
             echo "run: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"

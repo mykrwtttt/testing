@@ -119,6 +119,33 @@ def resolve_share_link(url: str) -> str:
     return url
 
 
+def url_candidates(original_url: str, canonical_url: str) -> list[str]:
+    """Every way to reach the same note, original first.
+
+    The ``xsec_token`` in search/share links can be bound to the host and path
+    it was issued for, and RedNote's web extractor matches specific paths -
+    so try the link exactly as given, the canonical domain, and the two note
+    path flavours on both hosts.  Duplicates keep their first position.
+    """
+    candidates = [canonical_url, original_url]
+    host = (urllib.parse.urlparse(canonical_url).netloc or "").lower()
+    match = NOTE_ID_RE.search(urllib.parse.urlparse(canonical_url).path) if host in CANONICAL_HOSTS else None
+    if match:
+        note_id = match.group(1)
+        parsed = urllib.parse.urlparse(canonical_url)
+        query = parsed.query
+        for host_name in ("www.xiaohongshu.com", "www.rednote.com"):
+            for path in (f"/explore/{note_id}", f"/discovery/item/{note_id}"):
+                candidates.append(
+                    urllib.parse.urlunparse(parsed._replace(netloc=host_name, path=path, query=query))
+                )
+    unique: list[str] = []
+    for candidate in candidates:
+        if candidate and candidate not in unique:
+            unique.append(candidate)
+    return unique
+
+
 def _write_cookies(workdir: Path) -> Path | None:
     """Materialise cookies.txt from the environment when present."""
     cookie_path = workdir / "cookies.txt"
@@ -352,19 +379,26 @@ def fetch_video(raw_url: str, workdir: Path, ffmpeg_exe: str = "ffmpeg") -> Sour
     (workdir / "video").mkdir(parents=True, exist_ok=True)
     result = None
     direct_media = url.lower().split("?")[0].endswith((".mp4", ".m4v", ".mov", ".webm"))
+    candidates = url_candidates(original_url, url)
+    errors = []
     if not direct_media:  # yt-dlp understands ~1800 sites, not just RedNote
-        result = _download_with_ytdlp(url, workdir)
+        for candidate in candidates:
+            result = _download_with_ytdlp(candidate, workdir)
+            if result is not None:
+                break
+            if _ydl_take_error():
+                errors.append(f"{candidate.split('?')[0]}: {_ydl_take_error()}")
 
     if result is None:
         if url.lower().endswith((".mp4", ".m4v", ".mov", ".webm")):
             direct = _download_direct(url, workdir / "video" / "source.mp4")
             result = (direct, {"title": video_id(url), "webpage_url": url})
         elif is_rednote_url(url):
-            # The token in share links can be bound to the domain it was issued
-            # for, so try both the canonical and the original host.
-            hosts = [url] if original_url == url else [url, original_url]
-            errors = [_ydl_take_error()] if _ydl_take_error() else []
-            for candidate in hosts:
+            # The token in share links can be bound to the domain/path it was
+            # issued for, so scrape every candidate flavour of the URL.
+            if not errors:
+                errors = [_ydl_take_error()] if _ydl_take_error() else []
+            for candidate in candidates:
                 try:
                     stream_url, title = _scrape_note(candidate, workdir)
                     direct = _download_direct(stream_url, workdir / "video" / "source.mp4")
@@ -376,7 +410,7 @@ def fetch_video(raw_url: str, workdir: Path, ffmpeg_exe: str = "ffmpeg") -> Sour
             if result is None:
                 raise PipelineError(
                     "Could not download this RedNote video. Attempts:\n  - "
-                    + "\n  - ".join(errors[-4:])
+                    + "\n  - ".join(errors[-6:])
                     + "\nRedNote rate-limits datacenter IPs. Add a cookies.txt "
                     "export as the repository secret XHS_COOKIES_B64 and re-run."
                 )
