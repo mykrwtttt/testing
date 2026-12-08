@@ -150,6 +150,8 @@ jobs:
             echo "--- results ---";  ls -la results 2>/dev/null || echo "(none)"
             echo "--- work/output ---"; ls -la work/output 2>/dev/null || echo "(none)"
           } > deliveries/diagnostics.txt
+          git fetch origin "$GITHUB_REF_NAME"
+          git reset --soft "origin/$GITHUB_REF_NAME"
           git add -f deliveries
           if git diff --cached --quiet; then
             echo "Nothing new to deliver"

@@ -63,6 +63,16 @@ DEFAULTS = {
     "FORCE_OCR": "0",
 }
 
+# The synthetic demo clip plays tone bursts at these windows instead of real
+# speech, so Whisper (correctly) finds nothing.  The demo falls back to this
+# canned transcript so translation, TTS and the millisecond-exact voice-over
+# placement are still exercised end to end.
+DEMO_TRANSCRIPT = [
+    (1.0, 4.3, "今日はカフェに行きました"),
+    (6.0, 8.2, "ケーキがすごく美味しい"),
+    (8.2, 10.5, "また来たいと思います！"),
+]
+
 
 @dataclass
 class Settings:
@@ -237,6 +247,18 @@ class Pipeline:
             info=info,
             compute_type=settings.whisper_compute,
         )
+        if settings.demo and not transcript.segments:
+            from .transcribe import SpeechSegment
+
+            LOG.info(
+                "Demo clip: ASR found no words in the synthetic tone track - "
+                "using the canned demo transcript so the voice-over path runs"
+            )
+            transcript.segments = [
+                SpeechSegment(start=a, end=b, text=t) for a, b, t in DEMO_TRANSCRIPT
+            ]
+            transcript.speech_windows = [(a, b) for a, b, _ in DEMO_TRANSCRIPT]
+            transcript.stats["demo_fallback"] = True
         self.meta["asr"] = transcript.stats
         self.meta["steps"][-1]["seconds"] = round(time.time() - started, 1)
 

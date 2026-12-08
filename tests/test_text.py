@@ -102,3 +102,19 @@ def test_fit_cues_removes_overlap():
     cues = [Cue(0.0, 3.0, "one"), Cue(2.0, 5.0, "two")]
     fitted = fit_cues(cues, start=0.0, end=10.0)
     assert fitted[0].end <= fitted[1].start
+
+
+def test_phrasebook_covers_demo_and_staple_sentences(tmp_path):
+    """Regression: the demo clip's captions must translate, or the self-test
+    renders with an empty .en.srt and the verify step fails."""
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+    from rednote_translator.translate import PhrasebookTranslator
+
+    translator = PhrasebookTranslator(tmp_path)
+    out = translator.translate(
+        ["今日はカフェに行きました", "ケーキがすごく美味しい", "また来たいと思います！"]
+    )
+    assert out[0] == "I went to a cafe today."
+    assert "delicious" in out[1].lower()
+    assert "again" in out[2].lower()
+    assert all(text.strip() for text in out)
