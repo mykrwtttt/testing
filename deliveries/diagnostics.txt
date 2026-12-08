@@ -1,12 +1,17 @@
-run: https://github.com/mykrwtttt/testing/actions/runs/48123607224
-commit: 41c27720f99f5683465a5f8c7847bfae34792187
-date: 2026-12-08T17:55:12Z
+run: https://github.com/mykrwtttt/testing/actions/runs/48124461678
+commit: 7ce5d9ac6a1fb9fb8f21ef30b3eb2697b889efc9
+date: 2026-12-08T17:59:40Z
 --- results ---
 total 8
-drwxr-xr-x  2 runner runner 4096 Dec  8 17:54 .
-drwxr-xr-x 12 runner runner 4096 Dec  8 17:54 ..
+drwxr-xr-x  2 runner runner 4096 Dec  8 17:59 .
+drwxr-xr-x 12 runner runner 4096 Dec  8 17:59 ..
 --- work/output ---
-total 12
-drwxr-xr-x 2 runner runner 4096 Dec  8 17:55 .
-drwxr-xr-x 6 runner runner 4096 Dec  8 17:55 ..
--rw-r--r-- 1 runner runner 2086 Dec  8 17:55 error.log
+total 16
+drwxr-xr-x 2 runner runner 4096 Dec  8 17:59 .
+drwxr-xr-x 6 runner runner 4096 Dec  8 17:59 ..
+-rw-r--r-- 1 runner runner 2086 Dec  8 17:59 error.log
+-rw-r--r-- 1 runner runner 1813 Dec  8 17:59 prefetch.log
+--- work/video ---
+total 8
+drwxr-xr-x 2 runner runner 4096 Dec  8 17:59 .
+drwxr-xr-x 6 runner runner 4096 Dec  8 17:59 ..
