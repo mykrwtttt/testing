@@ -8,30 +8,30 @@ xhs-prefetch: harvested anonymous session cookies (48 bytes)
 作品处理完成：6a110560000000000803d4bc
 共处理 1 个作品，成功 0 个，失败 0 个，跳过 0 个
 xhs-prefetch: direct download https://sns-video-bd.xhscdn.com/spectrum/1040g0jg320fsm0da6k005nla9osg80noem3pps8
-Traceback (most recent call last):
-  File "/home/runner/work/testing/testing/tools/xhs_prefetch.py", line 216, in <module>
-    sys.exit(main())
-             ^^^^^^
-  File "/home/runner/work/testing/testing/tools/xhs_prefetch.py", line 212, in main
-    return asyncio.run(prefetch(url, dest, repo, cookie))
-           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-  File "/usr/lib/python3.12/asyncio/runners.py", line 194, in run
-    return runner.run(main)
-           ^^^^^^^^^^^^^^^^
-  File "/usr/lib/python3.12/asyncio/runners.py", line 118, in run
-    return self._loop.run_until_complete(task)
-           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-  File "/usr/lib/python3.12/asyncio/base_events.py", line 687, in run_until_complete
-    return future.result()
-           ^^^^^^^^^^^^^^^
-  File "/home/runner/work/testing/testing/tools/xhs_prefetch.py", line 167, in prefetch
-    if download_direct(cand, dest, cookie=cookie, deadline_s=240):
-       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-  File "/home/runner/work/testing/testing/tools/xhs_prefetch.py", line 79, in download_direct
-    "User-Agent": UA,
-                  ^^
-NameError: name 'UA' is not defined
-total 8
-drwxr-xr-x 2 runner runner 4096 Dec  8 18:19 .
-drwxr-xr-x 4 runner runner 4096 Dec  8 18:19 ..
-::error title=Prefetch (XHS-Downloader) failed::exit 1 - see work/output/prefetch.log in the delivery
+xhs-prefetch: 77.7 MB at 7.77 MB/s
+xhs-prefetch: 156.2 MB at 7.80 MB/s
+xhs-prefetch: 234.9 MB at 7.80 MB/s
+xhs-prefetch: 318.8 MB at 7.93 MB/s
+xhs-prefetch: 395.3 MB at 7.87 MB/s
+xhs-prefetch: 474.4 MB at 7.87 MB/s
+xhs-prefetch: 556.8 MB at 7.92 MB/s
+xhs-prefetch: 641.7 MB at 7.98 MB/s
+xhs-prefetch: 723.6 MB at 8.00 MB/s
+xhs-prefetch: 802.2 MB at 7.99 MB/s
+xhs-prefetch: 881.9 MB at 7.98 MB/s
+xhs-prefetch: 959.5 MB at 7.96 MB/s
+xhs-prefetch: 1035.0 MB at 7.92 MB/s
+xhs-prefetch: 1117.9 MB at 7.95 MB/s
+xhs-prefetch: 1199.6 MB at 7.96 MB/s
+xhs-prefetch: 1281.4 MB at 7.97 MB/s
+xhs-prefetch: 1363.2 MB at 7.98 MB/s
+xhs-prefetch: 1449.1 MB at 8.01 MB/s
+xhs-prefetch: 1539.3 MB at 8.06 MB/s
+xhs-prefetch: 1631.6 MB at 8.12 MB/s
+xhs-prefetch: 1722.8 MB at 8.16 MB/s
+xhs-prefetch: 1810.6 MB at 8.19 MB/s
+xhs-prefetch: 1900.0 MB at 8.22 MB/s
+xhs-prefetch: direct download failed (deadline 240s exceeded)
+xhs-prefetch: falling back to toolkit downloader
+共 1 个小红书作品待处理...
+开始处理作品：6a110560000000000803d4bc
