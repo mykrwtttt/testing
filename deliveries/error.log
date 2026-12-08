@@ -5,7 +5,7 @@ Traceback (most recent call last):
   File "/home/runner/work/testing/testing/src/rednote_translator/pipeline.py", line 187, in run
     source = fetch_video(settings.url, self.work, self.ffmpeg)
              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-  File "/home/runner/work/testing/testing/src/rednote_translator/download.py", line 411, in fetch_video
+  File "/home/runner/work/testing/testing/src/rednote_translator/download.py", line 462, in fetch_video
     raise PipelineError(
 rednote_translator.utils.PipelineError: Could not download this RedNote video. Attempts:
   - https://www.xiaohongshu.com/explore/6a110560000000000803d4bc: yt-dlp: ERROR: [XiaoHongShu] 6a110560000000000803d4bc: No video formats found!; please report this issue on  https://github.com/yt-dlp/yt-dlp/issues?q= , filling out the appropriate issue template. Confirm you are on the latest version using  yt-dlp -U
