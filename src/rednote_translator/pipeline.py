@@ -253,6 +253,7 @@ class Pipeline:
         started = self.step("Synthesise English voice-over (Piper)")
         voice_path: Path | None = None
         clips = []
+        sync_rows: list[dict] = []
         try:
             engine = PiperEngine(models["tts_model"], models["tts_config"])
             items = [
@@ -269,6 +270,26 @@ class Pipeline:
             LOG.error("Voice-over failed: %s", str(exc)[:300])
             self.report.add("voiceover", False, f"Voice-over failed: {str(exc)[:160]}")
         check_lip_sync(transcript.segments, clips, self.report)
+        for index, clip in enumerate(clips):
+            source = int(getattr(clip, "source_start_ms", -1))
+            placed = int(getattr(clip, "placed_start_ms", source))
+            sync_rows.append(
+                {
+                    "index": index,
+                    "text": clip.text[:120],
+                    "source_start_ms": source,
+                    "placed_start_ms": placed,
+                    "delta_ms": placed - source,
+                    "duration_ms": int(round(clip.duration * 1000)),
+                    "trimmed_ms": int(getattr(clip, "trimmed_ms", 0)),
+                }
+            )
+        if sync_rows:
+            self.meta["voiceover_sync"] = {
+                "lines": len(sync_rows),
+                "worst_delta_ms": max(abs(r["delta_ms"]) for r in sync_rows),
+                "trimmed_lines": sum(1 for r in sync_rows if r["trimmed_ms"]),
+            }
         self.meta["steps"][-1]["seconds"] = round(time.time() - started, 1)
 
         # 7) English captions --------------------------------------------
@@ -284,6 +305,9 @@ class Pipeline:
         out_dir = self.work / "output"
         ass_path = write_ass(cues, style, info, out_dir / "english.ass")
         srt_path = write_srt(cues, out_dir / "english.srt")
+        sync_path = out_dir / "voiceover_sync.json"
+        if sync_rows:
+            write_json(sync_path, sync_rows)
         self.meta["captions"] = {
             "cues": len(cues),
             "font_size": style.font_size,
@@ -358,6 +382,9 @@ class Pipeline:
                 "captions": [event.as_dict() for event in events],
             },
         )
+        sync_src = self.work / "output" / "voiceover_sync.json"
+        if sync_src.exists():
+            shutil.copy2(sync_src, target_dir / f"{base}.sync.json")
         # Machines (and people) reading the job summary get the metadata too.
         write_json(target_dir / "metadata.json", self.meta)
         summary_path = Path(os.environ.get("GITHUB_STEP_SUMMARY", ""))

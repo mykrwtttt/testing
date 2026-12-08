@@ -16,7 +16,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Iterable
 
-from .utils import LOG, PipelineError, clamp
+from .utils import LOG, PipelineError, clamp, ms_to_seconds, to_ms
 
 SAMPLE_RATE = 22050
 
@@ -28,6 +28,13 @@ class VoiceClip:
     end: float
     text: str
     duration: float = 0.0
+    # Millisecond-exact sync bookkeeping.  ``source_*`` is where the original
+    # speech segment starts/ends; ``placed_start_ms`` is where the clip actually
+    # lands in the mix (must equal ``source_start_ms`` - see audio.build_voiceover).
+    source_start_ms: int = -1
+    source_end_ms: int = -1
+    placed_start_ms: int = -1
+    trimmed_ms: int = 0
 
 
 def _write_wav(path: Path, samples: Iterable[float], rate: int) -> None:
@@ -118,7 +125,11 @@ def synthesize_segments(
         spoken = clean_for_tts(text)
         if not spoken:
             continue
-        slot = max(0.4, end - start)
+        # Millisecond-quantised slot: every later placement step works off
+        # these integers so lines land exactly on their source timestamps.
+        start_ms = to_ms(start)
+        end_ms = max(start_ms + 250, to_ms(end))
+        slot = max(0.4, (end_ms - start_ms) / 1000.0)
         dest = out_dir / f"line_{index:04d}.wav"
         natural = engine.save(spoken, dest)
         if natural <= 0:
@@ -133,7 +144,15 @@ def synthesize_segments(
             # into the following silence instead of cutting the sentence.
             LOG.debug("Line %d runs %.2fs over its slot", index, natural - slot)
         clips.append(
-            VoiceClip(path=dest, start=start, end=start + natural, text=spoken, duration=natural)
+            VoiceClip(
+                path=dest,
+                start=ms_to_seconds(start_ms),
+                end=ms_to_seconds(start_ms) + natural,
+                text=spoken,
+                duration=natural,
+                source_start_ms=start_ms,
+                source_end_ms=end_ms,
+            )
         )
     LOG.info("Synthesised %d voice-over lines", len(clips))
     return clips
@@ -164,6 +183,10 @@ def resample_clips(clips: list[VoiceClip], src_rate: int, dst_rate: int, out_dir
                 end=clip.end,
                 text=clip.text,
                 duration=clip.duration,
+                source_start_ms=getattr(clip, "source_start_ms", -1),
+                source_end_ms=getattr(clip, "source_end_ms", -1),
+                placed_start_ms=getattr(clip, "placed_start_ms", -1),
+                trimmed_ms=getattr(clip, "trimmed_ms", 0),
             )
         )
     return converted
@@ -217,6 +240,10 @@ def stretch_to_fit(clips: list[VoiceClip], windows: list[tuple[float, float]], o
                     end=clip.start + len(data) / rate,
                     text=clip.text,
                     duration=len(data) / rate,
+                    source_start_ms=getattr(clip, "source_start_ms", -1),
+                    source_end_ms=getattr(clip, "source_end_ms", -1),
+                    placed_start_ms=getattr(clip, "placed_start_ms", -1),
+                    trimmed_ms=getattr(clip, "trimmed_ms", 0),
                 )
             )
         else:

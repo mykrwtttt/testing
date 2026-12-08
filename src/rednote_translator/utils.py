@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import logging
+import math
 import os
 import re
 import shutil
@@ -20,6 +21,20 @@ LOG = logging.getLogger("rednote")
 SENTENCE_END = ("。", "！", "？", "!", "?", "…", ".", "、", "，", ":", "：")
 # Trailing decorations that picture caption OCR loves to pick up.
 DECORATION_RE = re.compile(r"[\s\u3000~〜～♪☆★♥♡✨🔥💕😊😆！!。、,.…・\-—\)\]】》〉」』]+$")
+
+
+# ---------------------------------------------------------------------------
+# Timing.  Everything the voice-over and the subtitles touch is quantised to
+# whole milliseconds so placement is exact (and reproducible run to run).
+# ---------------------------------------------------------------------------
+def to_ms(seconds: float) -> int:
+    """Round a time in seconds to whole milliseconds (half up)."""
+    return int(math.floor(float(seconds) * 1000.0 + 0.5))
+
+
+def ms_to_seconds(ms: int | float) -> float:
+    """Inverse of :func:`to_ms` - exact for every integer millisecond."""
+    return float(ms) / 1000.0
 
 
 class PipelineError(RuntimeError):

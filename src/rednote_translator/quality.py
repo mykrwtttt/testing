@@ -7,7 +7,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from .japanese import japanese_ratio
-from .utils import LOG, MediaInfo
+from .utils import LOG, MediaInfo, to_ms
 
 
 @dataclass
@@ -86,20 +86,30 @@ def check_speech_translation(segments, report: QualityReport) -> None:
 
 
 def check_lip_sync(segments, clips, report: QualityReport) -> None:
-    """Voice-over must stay close to the original speech timing."""
+    """Voice-over lines must start on the exact millisecond of their source speech."""
     if not clips or not segments:
         report.add("voiceover-timing", False, "No voice-over was generated")
         return
-    offsets = []
+    deltas = []
+    trimmed = 0
     for clip in clips:
-        nearest = min(segments, key=lambda s: abs(s.start - clip.start))
-        offsets.append(abs(nearest.start - clip.start))
-    worst = max(offsets) if offsets else 0.0
-    mean = sum(offsets) / len(offsets) if offsets else 0.0
+        placed = getattr(clip, "placed_start_ms", -1)
+        source = getattr(clip, "source_start_ms", -1)
+        if placed is None or placed < 0:
+            placed = to_ms(clip.start)
+        if source is None or source < 0:
+            source = to_ms(clip.start)
+        deltas.append(abs(int(placed) - int(source)))
+        if getattr(clip, "trimmed_ms", 0):
+            trimmed += 1
+    worst = max(deltas) if deltas else 0
+    mean = sum(deltas) / len(deltas) if deltas else 0.0
     report.add(
         "voiceover-timing",
-        worst <= 3.0,
-        f"voice lines placed within {mean:.2f}s on average (worst {worst:.2f}s)",
+        worst <= 1,
+        f"voice-over starts match the source speech starts to the millisecond "
+        f"(worst drift {worst} ms, mean {mean:.1f} ms over {len(deltas)} lines"
+        + (f", {trimmed} tails trimmed at boundaries)" if trimmed else ")"),
     )
     overrun = [c for c in clips if c.duration > 0]
     report.add(

@@ -92,7 +92,7 @@ concurrency:
   cancel-in-progress: false
 
 permissions:
-  contents: read
+  contents: write
 
 env:
   PYTHONUNBUFFERED: "1"
@@ -257,10 +257,52 @@ jobs:
             work/output/quality-report.md
             work/output/run.json
             work/output/timeline.md
+            work/output/voiceover_sync.json
             work/output/error.log
             work/translation_cache.json
           if-no-files-found: warn
           retention-days: 14
+
+      # ------------------------------------------------- git-based delivery
+      # Rendered results are also committed to `deliveries/` on the branch the
+      # run was dispatched on, so callers that cannot download Actions
+      # artifacts (e.g. an API-only client) can fetch them over git/API.
+      - name: Deliver results via git
+        if: always() && github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -e
+          git config user.name "rednote-delivery"
+          git config user.email "actions@users.noreply.github.com"
+          mkdir -p deliveries
+          rm -f deliveries/latest.* deliveries/diagnostics.txt
+          copy_one() { [ -e "$1" ] && cp "$1" "deliveries/$2" || true; }
+          copy_one "$(find results -maxdepth 1 -name '*.mp4' | head -1)" latest.mp4
+          copy_one "$(find results -maxdepth 1 -name '*.en.srt' | head -1)" latest.en.srt
+          copy_one "$(find results -maxdepth 1 -name '*.en.ass' | head -1)" latest.en.ass
+          copy_one "$(find results -maxdepth 1 -name '*.sync.json' | head -1)" latest.sync.json
+          copy_one "$(find results -maxdepth 1 -name '*.transcript.json' | head -1)" latest.transcript.json
+          copy_one results/metadata.json latest.metadata.json
+          copy_one work/output/quality-report.md quality-report.md
+          copy_one work/output/run.json run.json
+          copy_one work/output/voiceover_sync.json voiceover_sync.json
+          copy_one work/output/timeline.md timeline.md
+          {
+            echo "run: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+            echo "commit: $GITHUB_SHA"
+            echo "date: $(date -u +%FT%TZ)"
+            echo "--- results ---";  ls -la results 2>/dev/null || echo "(none)"
+            echo "--- work/output ---"; ls -la work/output 2>/dev/null || echo "(none)"
+          } > deliveries/diagnostics.txt
+          git add -f deliveries
+          if git diff --cached --quiet; then
+            echo "Nothing new to deliver"
+          else
+            git commit -m "deliver: run $GITHUB_RUN_ID [skip ci]"
+            git push origin "HEAD:${GITHUB_REF_NAME}"
+            echo "Delivered to ${GITHUB_REF_NAME}:deliveries/"
+          fi
 
       - name: Show quality report in the summary
         if: always()

@@ -23,7 +23,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 env:
   PYTHONUNBUFFERED: "1"
@@ -98,14 +98,66 @@ jobs:
 
       - name: Verify the output
         run: |
-          video=$(ls results/*.mp4 | head -1)
+          mkdir -p work/output
+          echo "== results =="
+          ls -la results || true
+          video=$(find results -maxdepth 1 -name '*.mp4' -size +0 | head -1)
+          if [ -z "$video" ]; then
+            echo "::error title=Self-test::no rendered mp4 found in results/"
+            exit 1
+          fi
           echo "checking $video"
-          test -s "$video"
-          ffprobe -v error -show_entries format=duration -of csv=p=0 "$video"
-          test -s results/*.en.srt
-          ffmpeg -v error -i "$video" -f null - && echo "video decodes cleanly"
-          grep -q "今日" work/output/ocr.json 2>/dev/null || true
-          cat work/output/quality-report.md
+          if command -v ffprobe >/dev/null 2>&1; then
+            ffprobe -v error -show_entries format=duration -of csv=p=0 "$video" || \
+              echo "::warning title=Self-test::ffprobe could not read the duration"
+          else
+            echo "::warning title=Self-test::ffprobe not installed - skipping duration probe"
+          fi
+          srt=$(find results -maxdepth 1 -name '*.en.srt' -size +0 | head -1)
+          if [ -z "$srt" ]; then
+            echo "::error title=Self-test::missing .en.srt deliverable"
+            exit 1
+          fi
+          if ! ffmpeg -v error -i "$video" -f null - 2> work/output/decode-errors.txt; then
+            echo "::error title=Self-test::output video does not decode cleanly"
+            tail -5 work/output/decode-errors.txt
+            exit 1
+          fi
+          echo "video decodes cleanly"
+          cat work/output/quality-report.md || true
+
+      - name: Deliver results via git
+        if: always() && github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -e
+          git config user.name "rednote-delivery"
+          git config user.email "actions@users.noreply.github.com"
+          mkdir -p deliveries
+          rm -f deliveries/selftest.* deliveries/diagnostics.txt
+          copy_one() { [ -e "$1" ] && cp "$1" "deliveries/$2" || true; }
+          copy_one "$(find results -maxdepth 1 -name '*.mp4' | head -1)" selftest.mp4
+          copy_one "$(find results -maxdepth 1 -name '*.en.srt' | head -1)" selftest.en.srt
+          copy_one "$(find results -maxdepth 1 -name '*.sync.json' | head -1)" selftest.sync.json
+          copy_one work/output/quality-report.md quality-report.md
+          copy_one work/output/run.json run.json
+          copy_one work/output/decode-errors.txt decode-errors.txt
+          {
+            echo "run: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+            echo "commit: $GITHUB_SHA"
+            echo "date: $(date -u +%FT%TZ)"
+            echo "--- results ---";  ls -la results 2>/dev/null || echo "(none)"
+            echo "--- work/output ---"; ls -la work/output 2>/dev/null || echo "(none)"
+          } > deliveries/diagnostics.txt
+          git add -f deliveries
+          if git diff --cached --quiet; then
+            echo "Nothing new to deliver"
+          else
+            git commit -m "selftest-deliver: run $GITHUB_RUN_ID [skip ci]"
+            git push origin "HEAD:${GITHUB_REF_NAME}"
+            echo "Delivered to ${GITHUB_REF_NAME}:deliveries/"
+          fi
 
       - name: Upload artefacts
         if: always()
