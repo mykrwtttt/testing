@@ -270,6 +270,50 @@ def _download_with_ytdlp(url: str, workdir: Path) -> tuple[Path, dict] | None:
     return path, info
 
 
+def _extract_initial_state(page: str) -> dict:
+    """Parse ``window.__INITIAL_STATE__`` with a balanced-brace scan.
+
+    A regex stops at the first ``}`` before ``</script>`` and silently
+    truncates real pages (the script often continues after the object), so
+    count braces while skipping strings to find the true end of the JSON.
+    """
+    marker = "window.__INITIAL_STATE__"
+    idx = page.find(marker)
+    if idx == -1:
+        return {}
+    eq = page.find("=", idx + len(marker))
+    start = page.find("{", eq) if eq != -1 else -1
+    if start == -1:
+        return {}
+    depth = 0
+    in_str = False
+    escaped = False
+    for pos in range(start, min(len(page), start + 4_000_000)):
+        ch = page[pos]
+        if in_str:
+            if escaped:
+                escaped = False
+            elif ch == "\\":
+                escaped = True
+            elif ch == '"':
+                in_str = False
+            continue
+        if ch == '"':
+            in_str = True
+        elif ch == "{":
+            depth += 1
+        elif ch == "}":
+            depth -= 1
+            if depth == 0:
+                raw = re.sub(r"\bundefined\b", "null", page[start : pos + 1])
+                try:
+                    return json.loads(raw)
+                except json.JSONDecodeError:
+                    LOG.debug("__INITIAL_STATE__ JSON did not parse (%d bytes)", pos - start)
+                    return {}
+    return {}
+
+
 def _scrape_note(url: str, workdir: Path) -> tuple[str, str]:
     """Extract (video_url, title) from a public note page as a last resort."""
     LOG.info("Falling back to direct page scrape")
@@ -301,16 +345,12 @@ def _scrape_note(url: str, workdir: Path) -> tuple[str, str]:
             f"repository secret and re-run. ({str(exc)[:200]})"
         ) from exc
 
-    state_match = re.search(r"window\.__INITIAL_STATE__\s*=\s*(\{.*?\})\s*</script>", page, re.S)
+    # Normalise escaped slashes once so every regex below sees real URLs.
+    flat = page.replace("\\u002F", "/").replace("\\/", "/")
     title = ""
     video_urls: list[str] = []
-    if state_match:
-        raw = state_match.group(1)
-        raw = re.sub(r"\bundefined\b", "null", raw)
-        try:
-            state = json.loads(raw)
-        except json.JSONDecodeError:
-            state = {}
+    state = _extract_initial_state(flat)
+    if state:
         details = ((state.get("note") or {}).get("noteDetailMap") or {}).values()
         for detail in details:
             note = (detail or {}).get("note") or {}
@@ -323,11 +363,22 @@ def _scrape_note(url: str, workdir: Path) -> tuple[str, str]:
                             video_urls.append(item["masterUrl"])
                             video_urls.extend(item.get("backupUrls") or [])
     if not video_urls:
+        # og:video is the most reliable marker on modern note pages.
+        og = re.search(
+            r'<meta[^>]+(?:property|name)="og:video"[^>]+content="([^"]+)"', flat
+        ) or re.search(r'<meta[^>]+content="([^"]+)"[^>]+(?:property|name)="og:video"', flat)
+        if og:
+            video_urls.append(html.unescape(og.group(1)))
+    if not video_urls:
+        # Stream keys and video CDN hosts outside the initial-state blob.
+        video_urls.extend(re.findall(r'"(?:masterUrl|backupUrl)"\s*:\s*"(https?:[^"]+)"', flat))
+        video_urls.extend(re.findall(r"https?://sns-video[^\"'\\\s]+", flat))
+    if not video_urls:
         video_urls = [
             html.unescape(u)
-            for u in re.findall(r'https?://[^"\']+?\.mp4[^"\']*', page)
+            for u in re.findall(r'https?://[^"\'\\]+?\.mp4[^"\'\\]*', flat)
         ]
-    video_urls = [u.replace("\\u002F", "/") for u in video_urls if u]
+    video_urls = [u for u in dict.fromkeys(u for u in video_urls if u)]
     if not video_urls:
         raise PipelineError(
             "Could not find a video stream on the note page. The note may be "

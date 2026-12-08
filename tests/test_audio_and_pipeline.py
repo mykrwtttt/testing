@@ -178,3 +178,20 @@ def test_url_candidates_cover_hosts_and_paths():
     # non-note URLs do not explode
     plain = download.url_candidates("https://youtu.be/abc", "https://youtu.be/abc")
     assert plain == ["https://youtu.be/abc"]
+
+
+def test_extract_initial_state_parses_real_world_pages():
+    # The script continues after the object - the old regex truncated this.
+    page = (
+        'window.__INITIAL_STATE__={"note":{"noteDetailMap":{"k":{"note":'
+        '{"title":"T","video":{"media":{"stream":{"h264":[{"masterUrl":'
+        '"https://sns-video-a.xhscdn.com/stream/abc"}]}}}}}}}};window.__X__={}</script>'
+    )
+    state = download._extract_initial_state(page)
+    note = list(state["note"]["noteDetailMap"].values())[0]["note"]
+    assert note["title"] == "T"
+    # undefined -> null, nested braces and strings with braces survive
+    page2 = 'window.__INITIAL_STATE__ = {"a": "}}", "b": undefined, "c": {"d": 2}} </script>'
+    assert download._extract_initial_state(page2) == {"a": "}}", "b": None, "c": {"d": 2}}
+    # no state at all
+    assert download._extract_initial_state("<html>login wall</html>") == {}
