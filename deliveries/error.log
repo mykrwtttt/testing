@@ -1,0 +1,17 @@
+Traceback (most recent call last):
+  File "/home/runner/work/testing/testing/src/rednote_translator/cli.py", line 161, in cmd_render
+    result = Pipeline(settings).run()
+             ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/runner/work/testing/testing/src/rednote_translator/pipeline.py", line 187, in run
+    source = fetch_video(settings.url, self.work, self.ffmpeg)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/runner/work/testing/testing/src/rednote_translator/download.py", line 411, in fetch_video
+    raise PipelineError(
+rednote_translator.utils.PipelineError: Could not download this RedNote video. Attempts:
+  - https://www.xiaohongshu.com/explore/6a110560000000000803d4bc: yt-dlp: ERROR: [XiaoHongShu] 6a110560000000000803d4bc: No video formats found!; please report this issue on  https://github.com/yt-dlp/yt-dlp/issues?q= , filling out the appropriate issue template. Confirm you are on the latest version using  yt-dlp -U
+  - https://www.rednote.com/explore/6a110560000000000803d4bc: yt-dlp: ERROR: Unsupported URL: https://www.rednote.com/login?redirectPath=http%3A%2F%2Fwww.rednote.com%2Fexplore%2F6a110560000000000803d4bc%3Fxsec_token%3DABBbH2MrZSoSFKjDAxdgNZBWmZWWmzBrA3tNxdzJ0Q-uE%3D%26xsec_source%3Dpc_search%26source%3Dunknown%26exSource%3Dnull
+  - https://www.xiaohongshu.com/discovery/item/6a110560000000000803d4bc: Could not find a video stream on the note page. The note may be image-only, private, or geo-blocked.
+  - https://www.rednote.com/discovery/item/6a110560000000000803d4bc: Could not find a video stream on the note page. The note may be image-only, private, or geo-blocked.
+  - https://www.xiaohongshu.com/explore/6a110560000000000803d4bc: Could not find a video stream on the note page. The note may be image-only, private, or geo-blocked.
+  - https://www.rednote.com/explore/6a110560000000000803d4bc: Could not find a video stream on the note page. The note may be image-only, private, or geo-blocked.
+RedNote rate-limits datacenter IPs. Add a cookies.txt export as the repository secret XHS_COOKIES_B64 and re-run.
