@@ -78,7 +78,7 @@ def pick_best_url(urls: list[str]) -> str | None:
     return urls[0] if urls else None
 
 
-def download_direct(url: str, dest: Path, cookie: str = "", deadline_s: int = 240) -> bool:
+def download_direct(url: str, dest: Path, cookie: str = "") -> bool:
     print(f"xhs-prefetch: direct download {url.split('?')[0][:110]}")
     headers = {
         "User-Agent": UA,
@@ -110,8 +110,6 @@ def download_direct(url: str, dest: Path, cookie: str = "", deadline_s: int = 24
                                 f"at {rate:.2f} MB/s"
                             )
                             last_log = now
-                        if now - started > deadline_s:
-                            raise TimeoutError(f"deadline {deadline_s}s exceeded")
     except Exception as exc:  # noqa: BLE001 - fall back to next URL
         print(f"xhs-prefetch: direct download failed ({exc})", file=sys.stderr)
         dest.unlink(missing_ok=True)
@@ -169,7 +167,7 @@ async def prefetch(url: str, dest: Path, repo: Path, cookie: str) -> int:
         candidates = sorted(urls, key=lambda u: ("sns-video-bd" not in u, u))
         downloaded = ""
         for cand in candidates:
-            if download_direct(cand, dest, cookie=cookie, deadline_s=240):
+            if download_direct(cand, dest, cookie=cookie):
                 downloaded = cand
                 break
         if not downloaded:

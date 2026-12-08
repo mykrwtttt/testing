@@ -204,7 +204,7 @@ jobs:
       - name: Prefetch video (XHS-Downloader)
         if: ${{ !inputs.demo && inputs.video_url != '' }}
         continue-on-error: true
-        timeout-minutes: 8
+        timeout-minutes: 30
         env:
           VIDEO_URL: ${{ inputs.video_url }}
           COOKIE_B64: ${{ inputs.cookies_b64 || secrets.XHS_COOKIES_B64 }}
