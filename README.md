@@ -14,13 +14,25 @@ and is downloaded *during the run*.
 
 ## Quick start
 
+**Just give me the link.** Paste a RedNote / Xiaohongshu URL to your assistant
+(or run the one-command helper) and collect the rendered video:
+
+```bash
+python3 tools/dispatch_run.py "https://www.xiaohongshu.com/explore/..."
+# -> dispatches the workflow, waits, fetches the finished video + subtitles
+python3 tools/dispatch_run.py --demo          # synthetic end-to-end proof
+python3 tools/dispatch_run.py --fetch-only    # re-fetch the last delivery
+```
+
+Or drive it by hand:
+
 1. Open **Actions → Translate RedNote video → Run workflow**.
 2. Paste the video URL into **video_url** (either
    `https://www.rednote.com/discovery/item/...` or
    `https://www.xiaohongshu.com/explore/...`, share links from the app work too).
 3. Leave the defaults and press **Run workflow**.
 4. When the run finishes, download the **translated-video** artifact:
-   `*-en.mp4` plus `*.en.srt`, `*.en.ass` and `*.transcript.json`.
+   `*-en.mp4` plus `*.en.srt`, `*.en.ass`, `*.sync.json` and `*.transcript.json`.
 
 The first run downloads model weights (~1 GB, 5–10 min). Later runs restore them
 from the Actions cache and only do the actual work.
@@ -76,9 +88,12 @@ base64 -w0 cookies.txt   # paste the result as the secret value
 
 * `results/<name>.mp4` – the translated video
 * `results/<name>.en.srt`, `.en.ass` – soft subtitles (ASS carries the styling)
+* `results/<name>.sync.json` – per-line voice-over sync table (source/placed ms)
 * `results/<name>.transcript.json` – OCR captions + speech segments with timings
 * `work/output/quality-report.md` – automated checks (translation coverage,
   leftover Japanese, voice-over timing, reading speed, resolution)
+* `deliveries/latest.*` – the same deliverables committed to the run's branch,
+  so API-only clients (or `tools/dispatch_run.py`) can fetch them over git
 * The job summary shows the step timings, the quality report and a
   caption/voice-over timeline.
 
@@ -116,12 +131,16 @@ to Tesseract 5's `jpn` model, which reads real captions exactly; `manga-ocr` is
 available for stylised anime fonts. The PP-OCRv4 detector is still used to find
 the boxes — only recognition changes.
 
-**Voice-over timing.** Silero VAD gives exact speech windows. Each translated
-line is synthesised separately, sped up (Piper `length_scale` or `atempo`) when
-it would overrun its window, and placed on the original timeline; lines are only
-nudged when the previous one is still speaking. The original track is ducked
-under the voice with `sidechaincompress` instead of being muted, so music and
-room tone survive.
+**Voice-over timing (millisecond-exact).** Silero VAD gives exact speech
+windows. Each translated line is synthesised separately, sped up (Piper
+`length_scale` or `atempo`) when it would overrun its window, and placed at the
+*exact* millisecond its source sentence started - timings are quantised to
+whole milliseconds and converted to whole samples, so every line lands with
+0 ms drift. If a line would run into the next one its tail is faded and trimmed
+at the boundary; the next line is never pushed late. The per-line proof ships
+as `*.sync.json` (source ms, placed ms, delta ms) and the quality gate fails
+loudly on any drift. The original track is ducked under the voice with
+`sidechaincompress` instead of being muted, so music and room tone survive.
 
 ## Repository layout
 
