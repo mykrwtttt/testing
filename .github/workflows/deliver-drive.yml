@@ -1,0 +1,98 @@
+name: Deliver to Google Drive
+
+# Streams a completed run's translated-video artifact into a Google Drive
+# resumable-upload session created out-of-band (session URI passed via the
+# DRIVE_UPLOAD_SESSION_URI secret; single-use, expires).
+
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: "Workflow run id that holds the artifact"
+        required: true
+      artifact:
+        description: "Artifact name"
+        required: false
+        default: translated-video
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  deliver:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Download artifact from the run
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          RUN_ID: ${{ inputs.run_id }}
+          ARTIFACT: ${{ inputs.artifact }}
+        run: |
+          set -e
+          mkdir -p dl
+          gh run download "$RUN_ID" -n "$ARTIFACT" -D dl
+          find dl -type f -printf '%s %p\n' | sort -rn | head -20
+          MP4=$(find dl -type f -name '*.mp4' | head -1)
+          test -n "$MP4"
+          echo "MP4=$MP4" >> "$GITHUB_ENV"
+          echo "SIZE=$(stat -c '%s' "$MP4")" >> "$GITHUB_ENV"
+
+      - name: Stream to Google Drive resumable session
+        env:
+          SESSION_URI: ${{ secrets.DRIVE_UPLOAD_SESSION_URI }}
+        run: |
+          python3 - <<'PYEOF'
+          import http.client
+          import os
+          import sys
+          from urllib.parse import urlparse
+
+          uri = os.environ["SESSION_URI"]
+          path = os.environ["MP4"]
+          total = os.path.getsize(path)
+          print(f"uploading {path} ({total} bytes)", flush=True)
+
+          u = urlparse(uri)
+          target = u.path + ("?" + u.query if u.query else "")
+          conn = http.client.HTTPSConnection(u.netloc, timeout=180)
+          CHUNK = 262144  # 256 KiB, required by the protocol
+          off = 0
+          with open(path, "rb") as f:
+              while off < total:
+                  data = f.read(CHUNK)
+                  last = off + len(data) >= total
+                  headers = {
+                      "X-Goog-Upload-Command": "upload, finalize" if last else "upload",
+                      "X-Goog-Upload-Offset": str(off),
+                      "X-Goog-Upload-Total-Size": str(total),
+                      "Content-Type": "application/octet-stream",
+                      "Content-Length": str(len(data)),
+                  }
+                  for attempt in range(4):
+                      try:
+                          conn.request("PUT", target, body=data, headers=headers)
+                          r = conn.getresponse()
+                          body = r.read()
+                          break
+                      except Exception as exc:  # noqa: BLE001 - resume at same offset
+                          print(f"retry chunk at {off}: {exc}", flush=True)
+                          conn = http.client.HTTPSConnection(u.netloc, timeout=180)
+                  else:
+                      sys.exit(f"chunk at {off} failed after retries")
+
+                  status = r.status
+                  up = r.getheader("X-Goog-Upload-Status", "")
+                  if last:
+                      if status not in (200, 201) or up != "final":
+                          sys.exit(f"finalize failed: {status} {up} {body[:300]!r}")
+                      print("UPLOAD FINAL:", body.decode(errors="replace")[:500], flush=True)
+                  elif status != 200 or up != "active":
+                      sys.exit(f"chunk failed at {off}: status={status} upload={up} {body[:200]!r}")
+                  off += len(data)
+                  if off % (CHUNK * 100) == 0 or last:
+                      print(f"{off}/{total} bytes ({100 * off // total}%)", flush=True)
+          print("OK", flush=True)
+          PYEOF
