@@ -1,14 +1,17 @@
 name: Deliver to Google Drive
 
 # Streams a completed run's translated-video artifact into a Google Drive
-# resumable-upload session created out-of-band (session URI passed via the
-# DRIVE_UPLOAD_SESSION_URI secret; single-use, expires).
+# resumable-upload session created out-of-band (session URI passed as a
+# workflow_dispatch input; single-use, expires within days).
 
 on:
   workflow_dispatch:
     inputs:
       run_id:
         description: "Workflow run id that holds the artifact"
+        required: true
+      session_uri:
+        description: "Google Drive resumable-upload session URI (single-use)"
         required: true
       artifact:
         description: "Artifact name"
@@ -42,7 +45,7 @@ jobs:
 
       - name: Stream to Google Drive resumable session
         env:
-          SESSION_URI: ${{ secrets.DRIVE_UPLOAD_SESSION_URI }}
+          SESSION_URI: ${{ inputs.session_uri }}
         run: |
           python3 - <<'PYEOF'
           import http.client
