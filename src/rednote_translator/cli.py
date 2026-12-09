@@ -157,6 +157,8 @@ def cmd_render(args: argparse.Namespace) -> int:
         settings.demo = True
     if args.results:
         settings.results_dir = Path(args.results)
+    if getattr(args, "overlay_plan", None):
+        settings.overlay_plan = args.overlay_plan
     try:
         result = Pipeline(settings).run()
     except PipelineError as exc:
@@ -169,6 +171,21 @@ def cmd_render(args: argparse.Namespace) -> int:
         return 3
     print(json.dumps(result.metadata, indent=2, ensure_ascii=False))
     return 0
+
+
+def cmd_serve(args: argparse.Namespace) -> int:
+    """Run the local HTTP bridge used by the browser extension."""
+    from .bridge import serve
+
+    return serve(
+        Path(args.workdir),
+        host=args.host,
+        port=args.port,
+        models_dir=Path(args.models) if args.models else None,
+        translator=args.translator,
+        token=args.token or os.environ.get("RNL_BRIDGE_TOKEN", ""),
+        stub=args.stub,
+    )
 
 
 def cmd_info(args: argparse.Namespace) -> int:
@@ -209,7 +226,21 @@ def build_parser() -> argparse.ArgumentParser:
     p_run.add_argument("--demo", action="store_true")
     p_run.add_argument("--workdir", default="work")
     p_run.add_argument("--results")
+    p_run.add_argument(
+        "--overlay-plan",
+        help="JSON layout exported by the RedNote Lens extension",
+    )
     p_run.set_defaults(func=cmd_render)
+
+    p_serve = sub.add_parser("serve", help="local HTTP bridge for the browser extension")
+    p_serve.add_argument("--host", default="127.0.0.1")
+    p_serve.add_argument("--port", type=int, default=8765)
+    p_serve.add_argument("--workdir", default="work")
+    p_serve.add_argument("--models")
+    p_serve.add_argument("--translator", default="marian")
+    p_serve.add_argument("--token", default="")
+    p_serve.add_argument("--stub", action="store_true", help="no models (UI development)")
+    p_serve.set_defaults(func=cmd_serve)
 
     p_ocr = sub.add_parser("ocr", help="debug: detect captions only")
     p_ocr.add_argument("--video", required=True)

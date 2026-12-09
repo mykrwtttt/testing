@@ -20,3 +20,10 @@ dist/
 
 # OS / editors
 .DS_Store
+
+# Browser extension tooling
+node_modules/
+coverage/
+*.log
+.rednote-lens.zip
+rednote-lens-extension.zip

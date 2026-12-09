@@ -10,6 +10,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from .captions import Cue
+from .overlay_plan import OverlayPlan
 from .utils import LOG, MediaInfo, PipelineError, run, to_ms
 
 CAPTION_COLOUR = "&H00FFFFFF"
@@ -53,19 +54,55 @@ class CaptionStyle:
     outline: float
     shadow: float
     max_chars: int
+    alignment: int = 2
+    margin_l: int = 60
+    margin_r: int = 60
+    border_style: int = 1
+    primary_colour: str = CAPTION_COLOUR
+    back_colour: str = SHADOW_COLOUR
+    uppercase: bool = False
 
     def as_ass_style(self, name: str = "EN", font_name: str | None = None) -> str:
         return (
             f"Style: {name},{font_name or self.font_name},{self.font_size},"
-            f"{CAPTION_COLOUR},&H000000FF,{OUTLINE_COLOUR},{SHADOW_COLOUR},"
-            f"-1,0,0,0,100,100,0.3,0,1,"
-            f"{self.outline:.1f},{self.shadow:.1f},2,60,60,{self.margin_v},1"
+            f"{self.primary_colour},&H000000FF,{OUTLINE_COLOUR},{self.back_colour},"
+            f"-1,0,0,0,100,100,0.3,0,{self.border_style},"
+            f"{self.outline:.1f},{self.shadow:.1f},{self.alignment},"
+            f"{self.margin_l},{self.margin_r},{self.margin_v},1"
         )
 
 
-def compute_style(info: MediaInfo, region_y: int | None, *, gap: float = 0.012) -> CaptionStyle:
-    """Pick a font size and a bottom margin that sits above the caption band."""
+def compute_style(
+    info: MediaInfo,
+    region_y: int | None,
+    *,
+    gap: float = 0.012,
+    plan: OverlayPlan | None = None,
+) -> CaptionStyle:
+    """Pick a font size and a bottom margin that sits above the caption band.
+
+    When an overlay plan is supplied (the user placed the captions in the
+    extension), its geometry, size and colours win over the heuristic: the
+    rendered MP4 should look like the live overlay, not merely similar.
+    """
     width, height = info.width or 720, info.height or 1280
+    if plan is not None and plan.captions.enabled:
+        metrics = plan.caption_metrics(width, height)
+        return CaptionStyle(
+            font_name="Inter SemiBold",
+            font_size=metrics["font_size"],
+            margin_v=metrics["margin_v"],
+            outline=metrics["outline"],
+            shadow=max(0.8, metrics["font_size"] * 0.025),
+            max_chars=metrics["max_chars"],
+            alignment=metrics["alignment"],
+            margin_l=metrics["margin_l"],
+            margin_r=metrics["margin_r"],
+            border_style=metrics["border_style"],
+            primary_colour=metrics["primary_colour"],
+            back_colour=metrics["back_colour"],
+            uppercase=plan.captions.uppercase,
+        )
     # Keep 42 characters inside 92% of the frame width.
     size_by_width = 0.92 * width / (42 * 0.52)
     size_by_height = 0.055 * height
@@ -117,6 +154,8 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
         # Soft line breaks: libass wraps automatically, but explicit breaks at
         # balanced widths look better for two-line captions.
         text = escape_ass_text(cue.text.strip())
+        if style.uppercase:
+            text = text.upper()
         words = text.split()
         if len(text) > style.max_chars and len(words) > 2:
             middle = len(words) // 2
@@ -189,7 +228,15 @@ def blur_geometry(info: MediaInfo, region, events) -> tuple[int, int, int, int]:
     return x, y, w, h
 
 
-def build_blur_graph(info: MediaInfo, region, events, *, label_in: str, label_out: str) -> str:
+def build_blur_graph(
+    info: MediaInfo,
+    region,
+    events,
+    *,
+    label_in: str,
+    label_out: str,
+    sigma: float | None = None,
+) -> str:
     """Overlay a strongly blurred copy of the caption band, only when visible."""
     if region is None:
         return f"[{label_in}]null[{label_out}]"
@@ -197,7 +244,10 @@ def build_blur_graph(info: MediaInfo, region, events, *, label_in: str, label_ou
     intervals = _merge_intervals([(e.start, e.end) for e in events])
     if not intervals:
         return f"[{label_in}]null[{label_out}]"
-    sigma = max(7.0, min(24.0, h * 0.14))
+    if sigma is None or sigma <= 0:
+        sigma = max(7.0, min(24.0, h * 0.14))
+    else:
+        sigma = max(1.0, min(60.0, float(sigma)))
     chain = (
         f"[{label_in}]split=2[blur_src][blur_base];"
         f"[blur_src]crop={w}:{h}:{x}:{y},"
@@ -264,6 +314,7 @@ def render_video(
     voice_path: Path | None,
     audio_mode: str,
     blur_caption_band: bool = True,
+    blur_sigma: float | None = None,
     crf: int = 20,
     preset: str = "medium",
     extra_env: dict[str, str] | None = None,
@@ -275,7 +326,16 @@ def render_video(
 
     graph: list[str] = []
     if blur_caption_band and region is not None and events:
-        graph.append(build_blur_graph(info, region, events, label_in="0:v", label_out="vblur"))
+        graph.append(
+            build_blur_graph(
+                info,
+                region,
+                events,
+                label_in="0:v",
+                label_out="vblur",
+                sigma=blur_sigma,
+            )
+        )
         video_label = "vblur"
     else:
         graph.append("[0:v]null[vblur]")

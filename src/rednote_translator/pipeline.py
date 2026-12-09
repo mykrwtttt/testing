@@ -31,6 +31,7 @@ from .quality import (
     sanitise_filename,
     write_report,
 )
+from .overlay_plan import OverlayPlanError, load_overlay_plan
 from .render import compute_style, render_video, verify_output, write_ass, write_srt
 from .transcribe import run_transcription
 from .translate import build_translator, Translator
@@ -94,6 +95,7 @@ class Settings:
     use_cache: bool = True
     results_dir: Path = Path("results")
     fonts_dir: Path | None = None
+    overlay_plan: str = ""
 
     @classmethod
     def from_env(cls, workdir: Path) -> "Settings":
@@ -120,6 +122,7 @@ class Settings:
             use_cache=(env("USE_CACHE") or "1").lower() in {"1", "true", "yes", "on"},
             results_dir=results,
             fonts_dir=fonts,
+            overlay_plan=env("OVERLAY_PLAN"),
         )
 
 
@@ -233,6 +236,37 @@ class Pipeline:
         region = ocr.region
         self.meta["ocr"] = ocr.stats
         self.meta["ocr"]["region"] = region.as_dict() if region else None
+
+        # An overlay plan from the browser extension overrides the auto-detected
+        # band and caption placement, so the download matches the live preview.
+        plan = None
+        if settings.overlay_plan:
+            try:
+                plan = load_overlay_plan(settings.overlay_plan)
+            except OverlayPlanError as exc:
+                raise PipelineError(f"Overlay plan is invalid: {exc}") from exc
+            planned = plan.region(info.width, info.height)
+            if planned is not None:
+                region = planned
+                self.meta["ocr"]["region"] = region.as_dict()
+                self.meta["ocr"]["region_source"] = "overlay-plan"
+                LOG.info(
+                    "Using overlay plan band %dx%d+%d+%d (sigma %.1f)",
+                    region.w,
+                    region.h,
+                    region.x,
+                    region.y,
+                    plan.blur_sigma(info.height),
+                )
+            self.meta["overlay_plan"] = {
+                "version": plan.version,
+                "zones": len(plan.zones),
+                "captions": plan.captions.enabled,
+                "burn_blur": plan.burn_blur,
+                "burn_captions": plan.burn_captions,
+                "source": plan.source.get("url") or "",
+                "transcript_chars": len(plan.transcript),
+            }
         check_region(region, events, self.report)
         self.meta["steps"][-1]["seconds"] = round(time.time() - started, 1)
 
@@ -335,7 +369,7 @@ class Pipeline:
                 [seg.translation for seg in transcript.segments], info.duration
             )
         check_captions_present(cues, self.report)
-        style = compute_style(info, region.y if region else None)
+        style = compute_style(info, region.y if region else None, plan=plan)
         out_dir = self.work / "output"
         ass_path = write_ass(cues, style, info, out_dir / "english.ass")
         srt_path = write_srt(cues, out_dir / "english.srt")
@@ -346,6 +380,8 @@ class Pipeline:
             "cues": len(cues),
             "font_size": style.font_size,
             "margin_v": style.margin_v,
+            "alignment": style.alignment,
+            "from_plan": plan is not None and plan.captions.enabled,
             "above_caption_region": bool(region),
         }
         self.meta["steps"][-1]["seconds"] = round(time.time() - started, 1)
@@ -363,15 +399,16 @@ class Pipeline:
             Path(video_path),
             final,
             info,
-            subtitles=ass_path,
+            subtitles=ass_path if (plan is None or plan.burn_captions) else None,
             fonts_dir=fonts_dir,
             region=region if settings.blur_original else None,
             events=events if settings.blur_original else [],
             voice_path=voice_path,
-            audio_mode=settings.audio_mode,
+            audio_mode=plan.audio_mode if plan else settings.audio_mode,
             blur_caption_band=settings.blur_original and region is not None,
-            crf=settings.crf,
-            preset=settings.preset,
+            blur_sigma=plan.blur_sigma(info.height) if plan else None,
+            crf=plan.crf if plan else settings.crf,
+            preset=plan.preset if plan else settings.preset,
         )
         verify_output(self.ffmpeg, final)
         out_info = probe_media(self.ffmpeg, final)

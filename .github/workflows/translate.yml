@@ -86,6 +86,11 @@ on:
         required: false
         default: true
         type: boolean
+      overlay_plan_b64:
+        description: "Optional: base64 of rednote-lens-plan.json exported by the browser extension (applies your blur band + caption layout)"
+        required: false
+        default: ""
+        type: string
 
 concurrency:
   group: rednote-${{ github.ref }}
@@ -278,13 +283,20 @@ jobs:
           OCR_BACKEND: ${{ inputs.ocr_backend }}
           # Cookies: per-run input wins, then the repository secret.
           XHS_COOKIES_B64: ${{ inputs.cookies_b64 || secrets.XHS_COOKIES_B64 }}
+          OVERLAY_PLAN_B64: ${{ inputs.overlay_plan_b64 }}
         run: |
           mkdir -p results
+          PLAN_ARGS=()
+          if [ -n "$OVERLAY_PLAN_B64" ]; then
+            printf '%s' "$OVERLAY_PLAN_B64" | base64 -d > overlay-plan.json
+            python -c 'import json,sys; p=json.load(open("overlay-plan.json")); print("Overlay plan:", len(p.get("blur",{}).get("zones") or []), "band(s),", len(p.get("captions",{}).get("box",{}) or {}), "box keys")'
+            PLAN_ARGS=(--overlay-plan overlay-plan.json)
+          fi
           if [ "$INPUT_DEMO_VIDEO" = "true" ] || [ -z "$INPUT_VIDEO_URL" ]; then
             echo "Demo run: using the bundled synthetic Japanese clip"
-            python -m rednote_translator run --demo --workdir work
+            python -m rednote_translator run --demo --workdir work "${PLAN_ARGS[@]}"
           else
-            python -m rednote_translator run --url "$INPUT_VIDEO_URL" --workdir work
+            python -m rednote_translator run --url "$INPUT_VIDEO_URL" --workdir work "${PLAN_ARGS[@]}"
           fi
 
       # -------------------------------------------------------------- deliverables

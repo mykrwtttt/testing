@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>RedNote Lens</title>
+    <link rel="stylesheet" href="popup.css" />
+  </head>
+  <body>
+    <header class="head">
+      <div class="logo" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none">
+          <path
+            d="M12 4.5C7 4.5 2.7 8.2 1.2 12c1.5 3.8 5.8 7.5 10.8 7.5S21.3 15.8 22.8 12C21.3 8.2 17 4.5 12 4.5Z"
+            stroke="white"
+            stroke-width="1.7"
+          />
+          <circle cx="12" cy="12" r="3.1" fill="white" />
+        </svg>
+      </div>
+      <div class="titles">
+        <h1>RedNote Lens</h1>
+        <p id="site">Checking this tab…</p>
+      </div>
+      <label class="switch" title="Enable on this site">
+        <input id="enabled" type="checkbox" />
+        <span></span>
+      </label>
+    </header>
+
+    <main>
+      <section class="status" id="bridge-status">
+        <i class="dot" id="bridge-dot"></i>
+        <div>
+          <strong id="bridge-label">Checking bridge…</strong>
+          <small id="bridge-detail">127.0.0.1:8765</small>
+        </div>
+        <button id="connect" class="mini" type="button">Connect</button>
+      </section>
+
+      <section class="card">
+        <div class="row">
+          <label for="blur">Blur bands</label>
+          <label class="switch small">
+            <input id="blur" type="checkbox" />
+            <span></span>
+          </label>
+        </div>
+        <div class="row range">
+          <label for="radius">Strength</label>
+          <input id="radius" type="range" min="0" max="60" step="1" />
+          <output id="radius-out">20px</output>
+        </div>
+        <div class="row">
+          <label for="captions">Captions</label>
+          <label class="switch small">
+            <input id="captions" type="checkbox" />
+            <span></span>
+          </label>
+        </div>
+        <div class="row range">
+          <label for="size">Text size</label>
+          <input id="size" type="range" min="14" max="54" step="1" />
+          <output id="size-out">28px</output>
+        </div>
+        <div class="row">
+          <label>Caption source</label>
+          <div class="chips" id="modes">
+            <button type="button" data-mode="live">Live OCR</button>
+            <button type="button" data-mode="cues">Subtitles</button>
+            <button type="button" data-mode="manual">Manual</button>
+          </div>
+        </div>
+      </section>
+
+      <section class="actions">
+        <button id="open-panel" class="primary" type="button">Open control panel</button>
+        <div class="two">
+          <button id="edit" type="button">Edit bands</button>
+          <button id="captions-tab" type="button">Place captions</button>
+        </div>
+      </section>
+
+      <section class="card">
+        <div class="row">
+          <label for="translate">Translate to English</label>
+          <label class="switch small">
+            <input id="translate" type="checkbox" />
+            <span></span>
+          </label>
+        </div>
+        <label class="url">
+          <span>Bridge URL</span>
+          <input id="bridge-url" type="url" spellcheck="false" />
+        </label>
+        <label class="url">
+          <span>Bridge token <em>optional</em></span>
+          <input id="bridge-token" type="text" spellcheck="false" autocomplete="off"
+                 placeholder="X-RNL-Token value" />
+        </label>
+        <div class="row">
+          <label for="fps">Scan rate</label>
+          <input id="fps" class="fps" type="number" min="0.3" max="4" step="0.1" />
+        </div>
+        <p class="note" id="mode-note">
+          Live OCR needs the local bridge. Blur and subtitles work without it.
+        </p>
+      </section>
+
+      <footer>
+        <button id="demo" class="link" type="button">Open demo</button>
+        <span>·</span>
+        <button id="reset" class="link" type="button">Reset this site</button>
+        <span class="version">v0.3</span>
+      </footer>
+    </main>
+
+    <script src="../core/geometry.js"></script>
+    <script src="../core/cues.js"></script>
+    <script src="../core/settings.js"></script>
+    <script src="../core/bridge.js"></script>
+    <script src="popup.js"></script>
+  </body>
+</html>

@@ -10,6 +10,12 @@ the original background music.
 no external AI services, no manual editing. Every model runs on the runner's CPU
 and is downloaded *during the run*.
 
+There is also a **browser extension** that does the same job live while you
+watch: draw the blur band anywhere, set its strength, drag the captions where
+you want them, and — if you like it — render the finished MP4 with that exact
+layout. See [`extension/README.md`](extension/README.md) or try the
+[self-contained demo](extension/demo/index.html).
+
 ---
 
 ## Quick start
@@ -36,6 +42,34 @@ Or drive it by hand:
 
 The first run downloads model weights (~1 GB, 5–10 min). Later runs restore them
 from the Actions cache and only do the actual work.
+
+## Real-time mode (browser extension)
+
+```
+extension/            Chrome MV3 extension: live blur + captions on any video
+  demo/               demo page that runs the real overlay engine
+src/rednote_translator/bridge.py      local HTTP bridge (OCR / translate / render)
+src/rednote_translator/overlay_plan.py the layout contract shared with the extension
+```
+
+1. `chrome://extensions` → Developer mode → **Load unpacked** → `extension/`.
+2. Open a video, press <kbd>Alt</kbd>+<kbd>P</kbd>. Drag the blur band, resize it,
+   shape it, then place the caption box. Everything is saved per site.
+3. For captions read from the video itself, start the bridge:
+
+   ```bash
+   pip install -r requirements.txt
+   PYTHONPATH=src python -m rednote_translator serve
+   ```
+
+4. *Export → Save plan* writes `rednote-lens-plan.json`; either render it locally
+   (`python -m rednote_translator run --url … --overlay-plan …`) or paste its
+   base64 into the `overlay_plan_b64` workflow input.
+
+The extension's overlay uses normalised coordinates and `object-fit`-aware
+geometry, so the same layout survives resizing, fullscreen and letterboxing —
+and it is the layout the renderer receives. Full details, endpoints and
+troubleshooting: [`extension/README.md`](extension/README.md).
 
 ## What the pipeline does
 
@@ -71,6 +105,7 @@ overlap. The platform watermark (top of frame) is deliberately left untouched.
 | `crf` / `preset` | `20` / `medium` | x264 quality and speed |
 | `output_name` | `<title>-en` | output file stem |
 | `use_cache` | `true` | reuse cached models/transcript |
+| `overlay_plan_b64` | – | optional base64 of a layout exported by the extension; overrides the detected band and caption placement |
 
 ### If RedNote refuses the download
 
@@ -110,11 +145,23 @@ python -m rednote_translator run --url "<video url>"       # full pipeline
 python -m rednote_translator run --demo --workdir work     # synthetic self-test
 python -m rednote_translator info --video clip.mp4         # inspect a file
 python -m rednote_translator ocr  --video clip.mp4         # OCR only
+python -m rednote_translator serve                         # bridge for the extension
+python -m rednote_translator run --url "…" --overlay-plan plan.json
 ```
 
-Tests: `python -m pytest tests -q` (52 tests, no models required).
+Tests: `python -m pytest tests -q` (93 tests, no models required) and
+`npm ci && npm test` (50 JS tests: overlay engine, panel, demo page).
 
 ## How the hard parts work
+
+**Live layout → final render.** The extension stores every band and caption
+box as a fraction of the displayed picture and exports a
+`rednote-lens/overlay-plan` JSON. `overlay_plan.py` validates it, unions the
+enabled bands into an even-pixel region, converts the caption box into ASS
+alignment/margins/colours and maps the CSS blur radius onto an FFmpeg `gblur`
+sigma. The pipeline then uses that geometry instead of the OCR heuristic, so the
+MP4 matches the preview.
+
 
 **Caption region detection.** Captions are found by scoring every OCR box for
 "Japanese-ness": kana/kanji ratio, width/height aspect (captions are wide),
@@ -160,8 +207,13 @@ src/rednote_translator/
   captions.py      cue building, reading-speed rules
   render.py        ASS/SRT, blur graph, audio graph, encode
   quality.py       automated output checks
+  overlay_plan.py  validated layout exported by the browser extension
+  bridge.py        local HTTP bridge (OCR / translate / render jobs)
+extension/         Chrome MV3 extension: live blur + captions + export hand-off
+tests-js/          Node tests for the overlay engine, panel and demo page
 assets/fonts/      Inter (OFL) + IPAexGothic (IPA Font License)
-tools/make_demo_clip.py  synthetic Japanese test clip generator
+tools/make_demo_clip.py        synthetic Japanese test clip generator
+tools/make_extension_icons.py  reproducible toolbar icons
 ```
 
 ## Limitations
@@ -171,4 +223,7 @@ tools/make_demo_clip.py  synthetic Japanese test clip generator
   installs the latest).
 * OCR of very stylised caption fonts can still be imperfect; switch
   `ocr_backend` to `manga` for the most difficult videos.
+* The extension is Chrome/Edge only (MV3 + `backdrop-filter`); live OCR is a
+  ~1 Hz view of the captions, not frame-accurate — use the offline render for
+  the final result.
 * Please respect the original creators' rights when re-publishing translations.

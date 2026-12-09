@@ -1,0 +1,13 @@
+{
+  "name": "rednote-lens",
+  "version": "0.3.0",
+  "private": true,
+  "description": "Browser extension (RedNote Lens) — shared overlay engine and its tests",
+  "scripts": {
+    "test": "node --test tests-js/*.test.mjs",
+    "icons": "python3 tools/make_extension_icons.py"
+  },
+  "devDependencies": {
+    "jsdom": "^25.0.1"
+  }
+}

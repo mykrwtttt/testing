@@ -1,0 +1,82 @@
+{
+  "manifest_version": 3,
+  "name": "RedNote Lens \u2014 live blur & captions",
+  "version": "0.3.0",
+  "description": "Blur burned-in Japanese captions and place translated captions on any video, live. Optionally render a finished MP4 with the same layout.",
+  "minimum_chrome_version": "111",
+  "permissions": [
+    "storage",
+    "activeTab",
+    "tabs"
+  ],
+  "host_permissions": [
+    "http://127.0.0.1/*",
+    "http://localhost/*"
+  ],
+  "content_scripts": [
+    {
+      "matches": [
+        "<all_urls>"
+      ],
+      "js": [
+        "src/core/geometry.js",
+        "src/core/cues.js",
+        "src/core/settings.js",
+        "src/core/bridge.js",
+        "src/core/translate.js",
+        "src/core/engine.js",
+        "src/overlay/styles.js",
+        "src/overlay/overlay.js",
+        "src/overlay/panel.js",
+        "src/content/main.js"
+      ],
+      "run_at": "document_idle",
+      "all_frames": false
+    }
+  ],
+  "background": {
+    "service_worker": "src/background.js"
+  },
+  "action": {
+    "default_title": "RedNote Lens",
+    "default_popup": "src/popup/popup.html",
+    "default_icon": {
+      "16": "icons/icon-16.png",
+      "32": "icons/icon-32.png",
+      "48": "icons/icon-48.png",
+      "128": "icons/icon-128.png"
+    }
+  },
+  "icons": {
+    "16": "icons/icon-16.png",
+    "32": "icons/icon-32.png",
+    "48": "icons/icon-48.png",
+    "128": "icons/icon-128.png"
+  },
+  "commands": {
+    "toggle-panel": {
+      "suggested_key": {
+        "default": "Alt+Shift+P"
+      },
+      "description": "Toggle the RedNote Lens panel"
+    },
+    "toggle-edit": {
+      "suggested_key": {
+        "default": "Alt+Shift+E"
+      },
+      "description": "Toggle overlay edit mode"
+    },
+    "toggle-blur": {
+      "suggested_key": {
+        "default": "Alt+Shift+B"
+      },
+      "description": "Toggle the blur bands"
+    },
+    "toggle-captions": {
+      "suggested_key": {
+        "default": "Alt+Shift+C"
+      },
+      "description": "Toggle the captions"
+    }
+  }
+}

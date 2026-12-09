@@ -1,0 +1,62 @@
+{
+  "kind": "rednote-lens/overlay-plan",
+  "version": 1,
+  "createdAt": "2026-01-01T00:00:00.000Z",
+  "source": {
+    "url": "https://www.xiaohongshu.com/explore/64f0c0ffee",
+    "videoSrc": "",
+    "width": 720,
+    "height": 1280,
+    "title": "demo clip"
+  },
+  "blur": {
+    "enabled": true,
+    "zones": [
+      {
+        "id": "band",
+        "name": "Caption band",
+        "enabled": true,
+        "rect": {
+          "x": 0.06,
+          "y": 0.775,
+          "w": 0.88,
+          "h": 0.135
+        },
+        "radius": 24,
+        "feather": 9,
+        "opacity": 1,
+        "dim": 0.15,
+        "shape": "rect"
+      }
+    ]
+  },
+  "captions": {
+    "enabled": true,
+    "mode": "cues",
+    "box": {
+      "x": 0.07,
+      "y": 0.745,
+      "w": 0.86
+    },
+    "anchor": "bottom-center",
+    "align": "center",
+    "grow": "up",
+    "size": 30,
+    "color": "#ffffff",
+    "bgColor": "#101010",
+    "bgOpacity": 0.62,
+    "outline": 3,
+    "radius": 12,
+    "maxChars": 38,
+    "uppercase": false,
+    "targetLang": "en"
+  },
+  "export": {
+    "crf": 20,
+    "preset": "medium",
+    "audioMode": "mix",
+    "burnBlur": true,
+    "burnCaptions": true
+  },
+  "transcript": "1\n00:00:01,000 --> 00:00:03,000\nWe went to a café today.\n"
+}

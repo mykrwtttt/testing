@@ -12,6 +12,10 @@ on:
       - "assets/**"
       - "tools/**"
       - "tests/**"
+      - "tests-js/**"
+      - "extension/**"
+      - "package.json"
+      - "package-lock.json"
       - "requirements*.txt"
       - ".github/workflows/selftest.yml"
   pull_request:
@@ -19,6 +23,10 @@ on:
       - "src/**"
       - "tools/**"
       - "tests/**"
+      - "tests-js/**"
+      - "extension/**"
+      - "package.json"
+      - "package-lock.json"
       - ".github/workflows/selftest.yml"
   workflow_dispatch:
 
@@ -47,6 +55,32 @@ jobs:
                       pytest pyyaml
       - name: Run unit tests
         run: python -m pytest tests -q
+
+  overlay-tests:
+    name: Overlay engine + demo tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Install test dependencies
+        run: npm ci
+      - name: Run JS tests
+        run: npm test
+      - name: Package the extension
+        run: |
+          cd extension
+          zip -qr ../rednote-lens-extension.zip . -x "demo/sample.mp4"
+          cd ..
+          ls -lh rednote-lens-extension.zip
+      - name: Upload extension bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: rednote-lens-extension
+          path: rednote-lens-extension.zip
+          if-no-files-found: error
 
   end-to-end:
     name: End-to-end on a synthetic clip

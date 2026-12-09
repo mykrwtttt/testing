@@ -1,0 +1,149 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>RedNote Lens — live overlay demo</title>
+    <link rel="stylesheet" href="demo.css" />
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="brand">
+        <div class="mark" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none">
+            <path
+              d="M12 4.5C7 4.5 2.7 8.2 1.2 12c1.5 3.8 5.8 7.5 10.8 7.5S21.3 15.8 22.8 12C21.3 8.2 17 4.5 12 4.5Z"
+              stroke="white"
+              stroke-width="1.7"
+            />
+            <circle cx="12" cy="12" r="3.1" fill="white" />
+          </svg>
+        </div>
+        <div>
+          <h1>RedNote Lens</h1>
+          <p>Live blur &amp; caption overlay for any video</p>
+        </div>
+      </div>
+      <div class="topbar-actions">
+        <span class="pill" id="engine-pill"><i class="dot"></i><span id="engine-label">Demo transcript</span></span>
+        <a class="link" href="../README.md" target="_blank" rel="noreferrer">Install as extension</a>
+      </div>
+    </header>
+
+    <main>
+      <section class="stage-wrap">
+        <div class="stage" id="stage">
+          <video
+            id="video"
+            src="sample.mp4"
+            muted
+            playsinline
+            loop
+            preload="auto"
+          ></video>
+          <div class="stage-empty" id="stage-empty" hidden>
+            <strong>Drop a video here</strong>
+            <span>or use “Load video” below — the overlay follows whatever is playing.</span>
+          </div>
+        </div>
+
+        <div class="transport">
+          <button id="play" class="icon-btn" type="button" title="Play / pause">❚❚</button>
+          <input id="seek" type="range" min="0" max="1000" value="0" step="1" aria-label="Seek" />
+          <span class="time" id="time">0:00 / 0:12</span>
+        </div>
+
+        <div class="toolbar">
+          <button id="open-panel" class="primary" type="button">Open controls</button>
+          <button id="edit" type="button">Edit layout</button>
+          <button id="peek" type="button" title="Hold to see the original video">Peek original</button>
+          <button id="blur-toggle" type="button">Blur on</button>
+          <button id="load-video" type="button">Load video</button>
+          <button id="load-subs" type="button">Load subtitles</button>
+          <button id="connect" type="button">Connect bridge</button>
+          <button id="reset" type="button" class="ghost">Reset</button>
+          <input id="video-file" type="file" accept="video/*" hidden />
+          <input id="subs-file" type="file" accept=".srt,.vtt,text/plain" hidden />
+        </div>
+
+        <p class="footnote">
+          Blur band, strength, feather, caption position, size, colours and the
+          subtitle source are all editable — the panel is the real one.
+        </p>
+      </section>
+
+      <aside class="side">
+        <section class="card">
+          <h2>This is the actual engine</h2>
+          <p>
+            The same overlay, geometry and caption code that ships in the
+            extension is running on this page. Drag the band, move the caption
+            box, change the blur strength — then load the extension and it
+            behaves identically on RedNote, YouTube or any other site.
+          </p>
+          <ol class="steps">
+            <li>Open <code>chrome://extensions</code> and enable Developer mode.</li>
+            <li>“Load unpacked” → choose the <code>extension/</code> folder.</li>
+            <li>Open any video, press <span class="kbd">Alt</span>+<span class="kbd">P</span>.</li>
+          </ol>
+        </section>
+
+        <section class="card">
+          <h2>Live OCR <span class="tag">optional</span></h2>
+          <p>
+            Captions on this page come from the demo transcript. To read the
+            Japanese burned into the video itself, start the local bridge:
+          </p>
+          <pre><code>python -m rednote_translator serve</code></pre>
+          <div class="bridge-row">
+            <input id="bridge-url" type="url" value="http://127.0.0.1:8765" spellcheck="false" />
+            <button id="bridge-connect" class="small" type="button">Connect</button>
+          </div>
+          <p class="bridge-status" id="bridge-status">Not checked yet.</p>
+          <button id="live-mode" class="small wide" type="button">Switch to live OCR</button>
+        </section>
+
+        <section class="card">
+          <h2>Try this</h2>
+          <ul class="tries">
+            <li>Drag the dashed band over the Japanese captions, then pull a corner to resize it.</li>
+            <li>Blur strength 0 → 40 px: compare the band to the untouched picture.</li>
+            <li>Move captions with the 3×3 anchor grid or by dragging the box itself.</li>
+            <li>Paste your own SRT, or drop an <code>.en.srt</code> from this repo.</li>
+            <li>Export tab → “Save plan” writes the JSON the renderer consumes.</li>
+          </ul>
+        </section>
+
+        <section class="card">
+          <h2>Shortcuts</h2>
+          <div class="keys">
+            <span><span class="kbd">Alt</span>+<span class="kbd">P</span> panel</span>
+            <span><span class="kbd">Alt</span>+<span class="kbd">E</span> edit</span>
+            <span><span class="kbd">Alt</span>+<span class="kbd">B</span> blur</span>
+            <span><span class="kbd">Alt</span>+<span class="kbd">C</span> captions</span>
+            <span><span class="kbd">Alt</span>+<span class="kbd">L</span> live OCR</span>
+            <span><span class="kbd">Esc</span> exit edit</span>
+          </div>
+          <p class="hint">Alt+arrows nudge by 0.5% (Shift = 2%, Alt+drag = fine control).</p>
+        </section>
+
+        <section class="card log-card">
+          <h2>Engine log</h2>
+          <div class="log" id="log">Waiting for the engine…</div>
+          <div class="preview" id="preview"><img id="preview-img" alt="captured frame" /></div>
+        </section>
+      </aside>
+    </main>
+
+    <script src="../src/core/geometry.js"></script>
+    <script src="../src/core/cues.js"></script>
+    <script src="../src/core/settings.js"></script>
+    <script src="../src/core/bridge.js"></script>
+    <script src="../src/core/translate.js"></script>
+    <script src="../src/core/engine.js"></script>
+    <script src="../src/overlay/styles.js"></script>
+    <script src="../src/overlay/overlay.js"></script>
+    <script src="../src/overlay/panel.js"></script>
+    <script src="demo.js"></script>
+  </body>
+</html>
