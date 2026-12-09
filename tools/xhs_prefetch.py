@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
 import re
 import shutil
 import sys
@@ -94,8 +95,10 @@ def download_direct(url: str, dest: Path, cookie: str = "") -> bool:
     try:
         from curl_cffi.requests import Session
 
-        # short per-read timeout: a stalled transfer trips it fast
-        with Session(impersonate="chrome146", timeout=(10, 20)) as session:
+        # curl_cffi's timeout applies to the whole response, not just reads.
+        # Long RedNote videos can be several gigabytes.
+        timeout = float(os.environ.get("XHS_DOWNLOAD_TIMEOUT", "1800"))
+        with Session(impersonate="chrome146", timeout=timeout) as session:
             with session.stream("GET", url, headers=headers) as response:
                 response.raise_for_status()
                 with open(dest, "wb") as handle:
@@ -164,7 +167,8 @@ async def prefetch(url: str, dest: Path, repo: Path, cookie: str) -> int:
 
         # 2) direct CDN download: origin-quality (sns-video-bd) first, then
         #    the remaining streams; every attempt has a hard deadline
-        candidates = sorted(urls, key=lambda u: ("sns-video-bd" not in u, u))
+        prefer_small = os.environ.get("XHS_PREFER_SMALL", "0") == "1"
+        candidates = sorted(urls, key=lambda u: (("sns-video-bd" in u) if prefer_small else ("sns-video-bd" not in u), u))
         downloaded = ""
         for cand in candidates:
             if download_direct(cand, dest, cookie=cookie):

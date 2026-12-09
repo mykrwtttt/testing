@@ -1,446 +1,86 @@
 name: Translate RedNote video
 
-# Paste a RedNote / Xiaohongshu URL and get back an English version:
-# burned-in Japanese captions blurred, English captions above them,
-# English voice-over over the original music.
-#
-# Everything runs inside this workflow: free open-source tools only,
-# no API keys, no paid services. Model weights are downloaded during the
-# run and cached, so the first run is the slow one.
-
 on:
   workflow_dispatch:
     inputs:
       video_url:
-        description: "RedNote / Xiaohongshu video URL (or any URL yt-dlp supports). Leave empty for a demo run."
-        required: false
-        default: ""
+        description: RedNote video URL including xsec token
+        required: true
         type: string
-      demo:
-        description: "Run on the bundled synthetic Japanese clip instead (proves the whole pipeline)"
-        required: false
-        default: false
-        type: boolean
+      whisper_model:
+        description: Whisper model (base is faster; small is more accurate)
+        type: choice
+        options: [base, small, tiny]
+        default: base
       cookies_b64:
-        description: "Optional: base64 of a cookies.txt export for RedNote (needed when RedNote blocks the runner)"
+        description: Optional base64-encoded Netscape cookies.txt
         required: false
-        default: ""
         type: string
-      ocr_backend:
-        description: "OCR recogniser"
-        required: false
-        default: auto
-        type: choice
-        options: [auto, tess, manga, ppocr-ja, chinese]
-      whisper_size:
-        description: "Whisper model size (bigger = more accurate, slower)"
-        required: false
-        default: small
-        type: choice
-        options: [tiny, base, small, medium]
-      translator:
-        description: "Translation engine"
-        required: false
-        default: marian
-        type: choice
-        options: [marian, phrasebook]
-      audio_mode:
-        description: "Audio: mix = keep original quiet under the voice-over, replace = only a music bed"
-        required: false
-        default: mix
-        type: choice
-        options: [mix, replace]
-      original_gain:
-        description: "Original audio level in mix mode (0.0 - 1.0)"
-        required: false
-        default: "0.35"
-        type: string
-      blur_original:
-        description: "Blur the original Japanese captions"
-        required: false
-        default: true
-        type: boolean
-      watermark:
-        description: "Keep the platform watermark visible"
-        required: false
-        default: true
-        type: boolean
-      crf:
-        description: "Video quality (lower = better, 18-28)"
-        required: false
-        default: "20"
-        type: string
-      preset:
-        description: "x264 speed preset"
-        required: false
-        default: medium
-        type: choice
-        options: [veryfast, fast, medium, slow]
-      output_name:
-        description: "Optional output filename (default: <title>-en.mp4)"
-        required: false
-        default: ""
-        type: string
-      use_cache:
-        description: "Reuse cached models/transcript (uncheck for a clean run)"
-        required: false
-        default: true
-        type: boolean
-
-concurrency:
-  group: rednote-${{ github.ref }}
-  cancel-in-progress: false
 
 permissions:
-  contents: write
+  contents: read
 
 env:
-  PYTHONUNBUFFERED: "1"
-  PYTHONPATH: src
-  PYTHONWARNINGS: "ignore::DeprecationWarning"
-  OMP_NUM_THREADS: "4"
-  HF_HUB_DISABLE_TELEMETRY: "1"
-  HF_HUB_ENABLE_HF_TRANSFER: "0"
-  TOKENIZERS_PARALLELISM: "false"
-  MODELS_DIR: models
+  PYTHONUNBUFFERED: '1'
+  OMP_NUM_THREADS: '4'
+  HF_HUB_DISABLE_TELEMETRY: '1'
+  REDNOTE_WORKSPACE: ${{ github.workspace }}/work/reference
+  XHS_DOWNLOADER_PATH: ${{ github.workspace }}/work/xhs
 
 jobs:
   translate:
-    name: Translate video
     runs-on: ubuntu-24.04
-    timeout-minutes: 180
-
+    timeout-minutes: 360
     steps:
-      - name: Check out repository
-        uses: actions/checkout@v4
-
-      - name: Show run configuration
-        run: |
-          cat >> "$GITHUB_STEP_SUMMARY" <<'EOF'
-          ## RedNote → English
-          Starting the translation run. Progress is logged step by step below.
-          EOF
-          echo "URL: ${{ inputs.video_url }}"
-          echo "OCR: ${{ inputs.ocr_backend }}, Whisper: ${{ inputs.whisper_size }}, Translator: ${{ inputs.translator }}"
-
-      # ---------------------------------------------------------------- tools
-      - name: Install system tools (FFmpeg, Tesseract + Japanese model, fonts)
-        run: |
-          # Time-boxed, best effort: if the apt mirrors are slow or down the
-          # pipeline still runs (pip FFmpeg via imageio-ffmpeg + RapidOCR).
-          sudo apt-get update -qq \
-            -o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20 \
-            -o Acquire::Retries=2 || echo "::warning::apt update failed - continuing"
-          timeout 420 sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
-            ffmpeg \
-            tesseract-ocr tesseract-ocr-jpn tesseract-ocr-eng \
-            fonts-dejavu-core fontconfig \
-            libegl1 libgl1 \
-            git curl ca-certificates \
-            || echo "::warning::system tools install failed - using bundled FFmpeg + RapidOCR"
-          echo "--- versions ---"
-          ffmpeg -version | head -1 || true
-          tesseract --version | head -1 || true
-          tesseract --list-langs || true
-          ffmpeg -hide_banner -filters 2>/dev/null | grep -E " (ass|gblur|sidechaincompress|amix) " || true
-
-      - name: Install Python
-        uses: actions/setup-python@v5
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
         with:
-          python-version: "3.11"
-          cache: pip
-          cache-dependency-path: |
-            requirements.txt
-            requirements-ci.txt
-
-      # ---------------------------------------------------------- dependencies
-      - name: Install Python dependencies (CPU only)
+          python-version: '3.12'
+      - name: Get the specified translator and its downloader
         run: |
-          python -m pip install --upgrade pip wheel setuptools
-          # CPU wheels keep the download ~2 GB smaller than the default CUDA build
-          pip install --extra-index-url https://download.pytorch.org/whl/cpu \
-            'torch==2.4.1+cpu' 'torchvision==0.19.1+cpu' || pip install torch==2.4.1
-          pip install -r requirements.txt
-          pip install -r requirements-ci.txt || true
-          python -m rednote_translator preload
-
-      # ---------------------------------------------------------------- caches
-      - name: Restore model cache
-        if: ${{ inputs.use_cache }}
-        uses: actions/cache@v4
-        with:
-          path: |
-            models
-            ~/.cache/huggingface
-          key: rednote-models-${{ runner.os }}-${{ inputs.ocr_backend }}-${{ inputs.whisper_size }}-${{ inputs.translator }}-v1
-          restore-keys: |
-            rednote-models-${{ runner.os }}-${{ inputs.ocr_backend }}-${{ inputs.whisper_size }}-
-            rednote-models-${{ runner.os }}-
-
-      - name: Restore work cache (transcript + OCR results)
-        if: ${{ inputs.use_cache }}
-        uses: actions/cache@v4
-        with:
-          path: work
-          key: rednote-work-${{ runner.os }}-${{ hashFiles('src/rednote_translator/*.py') }}-${{ github.run_id }}
-          restore-keys: |
-            rednote-work-${{ runner.os }}-${{ hashFiles('src/rednote_translator/*.py') }}-
-
-      # ------------------------------------------------------------ model weights
-      - name: Download model weights
-        env:
-          OCR_BACKEND: ${{ inputs.ocr_backend }}
-          WHISPER_SIZE: ${{ inputs.whisper_size }}
-          TRANSLATOR: ${{ inputs.translator }}
+          git clone --quiet https://github.com/Hadi990op/rednote-translate.git work/reference-source
+          git -C work/reference-source checkout --quiet b88430051e4dce19392138228bd4727a8aa92ffb
+          # The reference app uses XHS-Downloader; a newer pinned revision is
+          # needed for the browser-impersonation downloader adapter.
+          git clone --quiet https://github.com/JoeanAmier/XHS-Downloader.git work/xhs
+          git -C work/xhs checkout --quiet 3199e336c4ee012c3596ac4a15f2279cec7f870c
+      - name: Install dependencies
         run: |
-          mkdir -p models
-          python -m rednote_translator models --dir models
-
-      # ------------------------------------------------- browser-grade prefetch
-      # RedNote only serves video streams to requests that look like real
-      # browsers.  XHS-Downloader impersonates Chrome at the TLS layer and can
-      # extract the stream without cookies (low resolution).  If it succeeds,
-      # the pipeline uses the file and skips its own downloader.
-      - name: Prefetch video (XHS-Downloader)
-        if: ${{ !inputs.demo && inputs.video_url != '' }}
-        continue-on-error: true
-        timeout-minutes: 30
+          python -m pip install -r work/xhs/requirements.txt -r work/reference-source/requirements.txt curl_cffi
+          ffmpeg -version | head -1
+      - name: Download the requested video
+        timeout-minutes: 60
         env:
           VIDEO_URL: ${{ inputs.video_url }}
           COOKIE_B64: ${{ inputs.cookies_b64 || secrets.XHS_COOKIES_B64 }}
+          XHS_DOWNLOAD_TIMEOUT: '3000'
+          XHS_PREFER_SMALL: '1'
         run: |
-          set -e
-          mkdir -p work/video work/output
-          exec > >(tee -a work/output/prefetch.log) 2>&1
-          if [ -s work/video/source.mp4 ]; then
-            echo "work/video/source.mp4 already present (work cache) - skipping prefetch"
-            exit 0
-          fi
-          echo "--- toolchain ---"
-          command -v uv && uv --version || echo "no uv"
-          /usr/bin/python3 --version || true
-          git clone -q --depth 1 https://github.com/JoeanAmier/XHS-Downloader /tmp/xhsdl
-          PY=""
-          if command -v uv >/dev/null 2>&1; then
-            uv venv /tmp/xhsenv --python 3.12 -q && \
-              uv pip install -q --python /tmp/xhsenv/bin/python -r /tmp/xhsdl/requirements.txt && \
-              PY=/tmp/xhsenv/bin/python
-          fi
-          if [ -z "$PY" ]; then
-            /usr/bin/python3 -m venv /tmp/xhsenv 2>/dev/null || python3 -m venv /tmp/xhsenv 2>/dev/null || true
-            if [ -x /tmp/xhsenv/bin/python ]; then
-              /tmp/xhsenv/bin/pip install -q --upgrade pip
-              /tmp/xhsenv/bin/pip install -q -r /tmp/xhsdl/requirements.txt
-              PY=/tmp/xhsenv/bin/python
-            fi
-          fi
-          if [ -z "$PY" ]; then
-            # last resort: use the workflow interpreter with a --target install
-            pip install -q --target /tmp/xhsdeps -r /tmp/xhsdl/requirements.txt
-            export PYTHONPATH="/tmp/xhsdeps:/tmp/xhsdl"
-            PY=python
-          fi
-          COOKIE_ARG=""
+          mkdir -p work/video results
           if [ -n "$COOKIE_B64" ]; then
-            echo "$COOKIE_B64" | base64 -d > /tmp/xhs_cookies.txt || true
-            [ -s /tmp/xhs_cookies.txt ] && COOKIE_ARG="@/tmp/xhs_cookies.txt"
-            echo "cookies provided: ${#COOKIE_B64} bytes b64"
+            printf '%s' "$COOKIE_B64" | base64 -d > "$RUNNER_TEMP/cookies.txt"
+            python tools/xhs_prefetch.py "$VIDEO_URL" work/video/source.mp4 work/xhs "@$RUNNER_TEMP/cookies.txt"
+            rm -f "$RUNNER_TEMP/cookies.txt"
           else
-            echo "no cookies configured - using anonymous session"
+            python tools/xhs_prefetch.py "$VIDEO_URL" work/video/source.mp4 work/xhs
           fi
-          set +e
-          $PY tools/xhs_prefetch.py "$VIDEO_URL" work/video/source.mp4 /tmp/xhsdl $COOKIE_ARG
-          rc=$?
-          set -e
-          ls -la work/video/ || true
-          if [ $rc -ne 0 ]; then
-            echo "::error title=Prefetch (XHS-Downloader) failed::exit $rc - see work/output/prefetch.log in the delivery"
-            exit $rc
-          fi
-
-      # ----------------------------------------------------------------- the work
-      - name: Translate the video
+          ffprobe -v error -show_entries format=duration,size -of default=noprint_wrappers=1 work/video/source.mp4
+      - name: Transcribe Chinese and add English subtitles
         env:
-          INPUT_VIDEO_URL: ${{ inputs.video_url }}
-          INPUT_VIDEO_FILE: work/video/source.mp4
-          INPUT_DEMO_VIDEO: ${{ inputs.demo }}
-          INPUT_OCR_BACKEND: ${{ inputs.ocr_backend }}
-          INPUT_WHISPER_SIZE: ${{ inputs.whisper_size }}
-          INPUT_TRANSLATOR: ${{ inputs.translator }}
-          INPUT_AUDIO_MODE: ${{ inputs.audio_mode }}
-          INPUT_ORIGINAL_GAIN: ${{ inputs.original_gain }}
-          INPUT_BLUR_ORIGINAL: ${{ inputs.blur_original }}
-          INPUT_WATERMARK: ${{ inputs.watermark }}
-          INPUT_CRF: ${{ inputs.crf }}
-          INPUT_PRESET: ${{ inputs.preset }}
-          INPUT_OUTPUT_NAME: ${{ inputs.output_name }}
-          INPUT_RESULTS_DIR: results
-          OCR_BACKEND: ${{ inputs.ocr_backend }}
-          # Cookies: per-run input wins, then the repository secret.
-          XHS_COOKIES_B64: ${{ inputs.cookies_b64 || secrets.XHS_COOKIES_B64 }}
+          PYTHONPATH: ${{ github.workspace }}/work/reference-source
+          WHISPER_MODEL: ${{ inputs.whisper_model }}
         run: |
-          mkdir -p results
-          if [ "$INPUT_DEMO_VIDEO" = "true" ] || [ -z "$INPUT_VIDEO_URL" ]; then
-            echo "Demo run: using the bundled synthetic Japanese clip"
-            python -m rednote_translator run --demo --workdir work
-          else
-            python -m rednote_translator run --url "$INPUT_VIDEO_URL" --workdir work
-          fi
-
-      # -------------------------------------------------------------- deliverables
-      - name: Collect deliverables
-        if: always()
-        run: |
-          echo "--- results ---"
-          ls -la results || true
-          {
-            echo "## Deliverables"
-            echo ""
-            for f in results/*.mp4 results/*.srt results/*.ass results/*.json; do
-              [ -e "$f" ] || continue
-              echo "- \`$(basename "$f")\` ($(du -h "$f" | cut -f1))"
-            done
-          } >> "$GITHUB_STEP_SUMMARY"
-
-      - name: Upload translated video
+          python tools/reference_translate.py work/video/source.mp4 results --model "$WHISPER_MODEL"
+          ffprobe -v error -show_entries stream=index,codec_type,codec_name:format=duration,size -of json results/translated-english.mp4 > results/video-info.json
+      - name: Upload translated video and transcripts
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: translated-video
-          path: |
-            results/*.mp4
-            results/*.en.srt
-            results/*.en.ass
-            results/*.transcript.json
-            results/metadata.json
+          name: rednote-english-${{ github.run_id }}
+          path: results/
           if-no-files-found: warn
-          retention-days: 30
-
-      - name: Upload detailed logs and report
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: pipeline-report
-          path: |
-            work/output/quality-report.md
-            work/output/run.json
-            work/output/timeline.md
-            work/output/voiceover_sync.json
-            work/output/error.log
-            work/translation_cache.json
-          if-no-files-found: warn
-          retention-days: 14
-
-      # ------------------------------------------------- git-based delivery
-      # Rendered results are also committed to `deliveries/` on the branch the
-      # run was dispatched on, so callers that cannot download Actions
-      # artifacts (e.g. an API-only client) can fetch them over git/API.
-      - name: Deliver results via git
-        if: always() && github.event_name != 'pull_request'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -e
-          git config user.name "rednote-delivery"
-          git config user.email "actions@users.noreply.github.com"
-          mkdir -p deliveries
-          rm -f deliveries/latest.* deliveries/diagnostics.txt
-          copy_one() { [ -e "$1" ] && cp "$1" "deliveries/$2" || true; }
-          copy_one "$(find results -maxdepth 1 -name '*.mp4' | head -1)" latest.mp4
-          copy_one "$(find results -maxdepth 1 -name '*.en.srt' | head -1)" latest.en.srt
-          copy_one "$(find results -maxdepth 1 -name '*.en.ass' | head -1)" latest.en.ass
-          copy_one "$(find results -maxdepth 1 -name '*.sync.json' | head -1)" latest.sync.json
-          copy_one "$(find results -maxdepth 1 -name '*.transcript.json' | head -1)" latest.transcript.json
-          copy_one results/metadata.json latest.metadata.json
-          copy_one work/output/quality-report.md quality-report.md
-          copy_one work/output/run.json run.json
-          copy_one work/output/voiceover_sync.json voiceover_sync.json
-          copy_one work/output/timeline.md timeline.md
-          copy_one work/output/error.log error.log
-          copy_one work/output/prefetch.log prefetch.log
-          {
-            echo "run: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
-            echo "commit: $GITHUB_SHA"
-            echo "date: $(date -u +%FT%TZ)"
-            echo "--- results ---";  ls -la results 2>/dev/null || echo "(none)"
-            echo "--- work/output ---"; ls -la work/output 2>/dev/null || echo "(none)"
-            echo "--- work/video ---"; ls -la work/video 2>/dev/null || echo "(none)"
-          } > deliveries/diagnostics.txt
-          git fetch origin "$GITHUB_REF_NAME"
-          git reset --soft "origin/$GITHUB_REF_NAME"
-          git add -f deliveries
-          if git diff --cached --quiet; then
-            echo "Nothing new to deliver"
-          else
-            git commit -m "deliver: run $GITHUB_RUN_ID [skip ci]"
-            git push origin "HEAD:${GITHUB_REF_NAME}"
-            echo "Delivered to ${GITHUB_REF_NAME}:deliveries/"
-          fi
-
-      - name: Show quality report in the summary
+          retention-days: 7
+      - name: Summarize
         if: always()
         run: |
-          if [ -f work/output/quality-report.md ]; then
-            cat work/output/quality-report.md >> "$GITHUB_STEP_SUMMARY"
-          fi
-          if [ -f work/output/timeline.md ]; then
-            echo "" >> "$GITHUB_STEP_SUMMARY"
-            echo "<details><summary>Caption / voice-over timeline</summary>" >> "$GITHUB_STEP_SUMMARY"
-            echo "" >> "$GITHUB_STEP_SUMMARY"
-            cat work/output/timeline.md >> "$GITHUB_STEP_SUMMARY"
-            echo "" >> "$GITHUB_STEP_SUMMARY"
-            echo "</details>" >> "$GITHUB_STEP_SUMMARY"
-          fi
-
-      - name: Annotate the failure
-        if: failure()
-        run: |
-          # Surface the failure reason as check annotations.  GitHub shows at
-          # most ~10 annotations per step, so bundle the message tail (which
-          # carries the real reason) into one annotation and the location into
-          # another instead of one annotation per line.
-          if [ -f work/output/error.log ]; then
-            python - <<'PY'
-          import pathlib
-
-          text = pathlib.Path("work/output/error.log").read_text(encoding="utf-8", errors="replace")
-          lines = [ln for ln in text.strip().splitlines() if ln.strip()]
-          message_tail = " | ".join(lines[-12:])[-850:]
-          location = " | ".join(ln.strip() for ln in lines if ln.strip().startswith("File "))[:850]
-          esc = lambda s: s.replace("%", "%25").replace("\r", "").replace("\n", "%0A")
-          if location:
-              print(f"::error title=Pipeline failure (location)::{esc(location)}")
-          print(f"::error title=Pipeline failure (reason)::{esc(message_tail)}")
-          PY
-          fi
-
-      - name: Show the failure
-        if: failure()
-        run: |
-          if [ -f work/output/error.log ]; then
-            echo "## Failure details" >> "$GITHUB_STEP_SUMMARY"
-            echo '```' >> "$GITHUB_STEP_SUMMARY"
-            tail -60 work/output/error.log >> "$GITHUB_STEP_SUMMARY"
-            echo '```' >> "$GITHUB_STEP_SUMMARY"
-          fi
-
-      - name: Explain failures
-        if: failure()
-        run: |
-          cat >> "$GITHUB_STEP_SUMMARY" <<'EOF'
-          ## Run failed
-
-          Common causes:
-          - **RedNote refused the download** – public notes are frequently rate
-            limited. Add a `XHS_COOKIES_B64` repository secret (a `cookies.txt`
-            export, base64-encoded) and re-run.
-          - **No Japanese captions found** – the note may have no burned-in text;
-            English captions are then generated from the spoken audio only.
-          - **Out of time** – 180 minute limit. Retry with `whisper_size=base`
-            and `ocr_backend=tess` for a faster pass.
-          EOF
-          if [ -f work/output/run.json ]; then
-            echo '```json' >> "$GITHUB_STEP_SUMMARY"
-            head -c 4000 work/output/run.json >> "$GITHUB_STEP_SUMMARY"
-            echo '```' >> "$GITHUB_STEP_SUMMARY"
-          fi
+          echo 'English subtitles preserve the original Chinese audio. Download the workflow artifact when the run succeeds.' >> "$GITHUB_STEP_SUMMARY"
